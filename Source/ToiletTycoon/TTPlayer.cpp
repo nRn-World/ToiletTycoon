@@ -22,13 +22,13 @@ ATTPlayer::ATTPlayer()
 	Arm->SetupAttachment(GetCapsuleComponent());
 	Arm->SetUsingAbsoluteRotation(true);
 	Arm->SetUsingAbsoluteLocation(true); // fixed camera over the whole restroom
-	Arm->SetRelativeRotation(FRotator(-40.f, -90.f, 0.f)); // screen-up is world -Y, where the stalls are
-	Arm->TargetArmLength = 2300.f;
+	Arm->SetRelativeRotation(FRotator(-34.f, -135.f, 0.f)); // screen-up is world -Y, where the stalls are
+	Arm->TargetArmLength = 7600.f;
 	Arm->bDoCollisionTest = false;
 
 	Cam = CreateDefaultSubobject<UCameraComponent>(TEXT("Cam"));
 	Cam->SetupAttachment(Arm);
-	Cam->FieldOfView = 55.f; // narrow FOV keeps tall figures from stretching at the screen edge
+	Cam->FieldOfView = 26.f; // narrow FOV keeps tall figures from stretching at the screen edge
 
 	GetCharacterMovement()->MaxWalkSpeed = 520.f;
 	GetCharacterMovement()->bOrientRotationToMovement = true;
@@ -39,7 +39,7 @@ ATTPlayer::ATTPlayer()
 void ATTPlayer::BeginPlay()
 {
 	Super::BeginPlay();
-	Arm->SetWorldLocation(FVector(0.f, 250.f, 0.f));
+	Arm->SetWorldLocation(FVector(60.f, 330.f, 0.f));
 	Body->SetRelativeRotation(FRotator(0.f, TTData::CharacterYawOffset, 0.f));
 	FTTLook Look; Look.Model = 8; Look.Pal = 3; Look.Age = 2; Look.Acc = 0;
 	TTApplyLook(this, Body, Look, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
@@ -53,10 +53,12 @@ void ATTPlayer::Tick(float DeltaSeconds)
 	if (!PC || !GM) return;
 
 	FVector Dir = FVector::ZeroVector;
-	if (PC->IsInputKeyDown(EKeys::W)) Dir.Y -= 1.f;
-	if (PC->IsInputKeyDown(EKeys::S)) Dir.Y += 1.f;
-	if (PC->IsInputKeyDown(EKeys::D)) Dir.X += 1.f;
-	if (PC->IsInputKeyDown(EKeys::A)) Dir.X -= 1.f;
+	const FVector Fwd = FRotator(0.f, -135.f, 0.f).Vector(); // the camera looks along this direction
+	const FVector Right = FRotator(0.f, -45.f, 0.f).Vector();
+	if (PC->IsInputKeyDown(EKeys::W)) Dir += Fwd;
+	if (PC->IsInputKeyDown(EKeys::S)) Dir -= Fwd;
+	if (PC->IsInputKeyDown(EKeys::D)) Dir += Right;
+	if (PC->IsInputKeyDown(EKeys::A)) Dir -= Right;
 	if (!GM->bStarted)
 	{
 		if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)) GM->StartGame();

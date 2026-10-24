@@ -31,7 +31,7 @@ void ATTEmployee::Tick(float DeltaSeconds)
 		Progress = 0.f;
 	}
 
-	const FVector Home(900.f, -200.f, 85.f);
+	const FVector Home(900.f, -300.f, 85.f);
 	const FVector Dest = Job ? Job->GetDoorPoint() + FVector(0.f, 0.f, 70.f) : Home;
 	FVector To = Dest - GetActorLocation();
 	To.Z = 0.f;

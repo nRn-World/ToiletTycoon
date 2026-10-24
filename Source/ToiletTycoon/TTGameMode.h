@@ -33,7 +33,7 @@ public:
 	int32 Comfort = 0;   // 0..4, raises tips, tolerance and ratings
 	int32 Employees = 0;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
-	FVector GetExitPoint() const { return FVector(950.f, 850.f, 85.f); }
+	FVector GetExitPoint() const { return FVector(1450.f, 870.f, 85.f); }
 
 	UPROPERTY() TArray<ATTStall*> Stalls;
 	UPROPERTY() TArray<ATTCustomer*> Queue;

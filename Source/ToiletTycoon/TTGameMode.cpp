@@ -11,6 +11,8 @@
 #include "Engine/PostProcessVolume.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/PointLight.h"
+#include "Engine/SkyLight.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMeshActor.h"
@@ -30,7 +32,7 @@ FVector ATTGameMode::StallSlot(int32 Index) const
 
 FVector ATTGameMode::QueueSlot(int32 Index) const
 {
-	return FVector(700.f - 110.f * Index, 250.f, 85.f);
+	return FVector(850.f - 110.f * Index, 330.f, 85.f);
 }
 
 void ATTGameMode::BeginPlay()
@@ -103,19 +105,60 @@ void ATTGameMode::BuildRoom()
 		M->SetStaticMesh(Cube);
 		M->SetMaterial(0, Mat);
 		A->SetActorScale3D(Scale);
+		M->SetCastShadow(false); // very long thin boxes self-shadow into solid black walls; the room shell needs no shadows
 		TTTint(M, Color);
 	};
 
-	Box(FVector(0.f, 150.f, -10.f), FVector(22.f, 16.f, 0.2f), FLinearColor(0.16f, 0.2f, 0.26f)); // floor
-	Box(FVector(0.f, -760.f, 140.f), FVector(22.f, 0.3f, 3.f), FLinearColor(0.18f, 0.3f, 0.45f));  // back wall
-	Box(FVector(-1100.f, 150.f, 140.f), FVector(0.3f, 16.f, 3.f), FLinearColor(0.2f, 0.3f, 0.4f)); // left wall
-	Box(FVector(1100.f, 150.f, 140.f), FVector(0.3f, 16.f, 3.f), FLinearColor(0.2f, 0.3f, 0.4f));  // right wall
-	Box(FVector(0.f, 950.f, 140.f), FVector(22.f, 0.3f, 3.f), FLinearColor(0.15f, 0.25f, 0.35f)); // front wall
+	// Unlit flat colour (M_Flat) for the walls: always saturated and cartoon-clean, whatever the lights do.
+	UMaterialInterface* FlatMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Flat.M_Flat"));
+	auto BoxFlat = [&](FVector Loc, FVector Scale, FLinearColor Color)
+	{
+		AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(Loc, FRotator::ZeroRotator);
+		A->SetMobility(EComponentMobility::Movable);
+		UStaticMeshComponent* M = A->GetStaticMeshComponent();
+		M->SetStaticMesh(Cube);
+		M->SetMaterial(0, FlatMat ? FlatMat : Mat);
+		A->SetActorScale3D(Scale);
+		M->SetCastShadow(false);
+		if (UMaterialInstanceDynamic* D = M->CreateAndSetMaterialInstanceDynamic(0))
+		{
+			D->SetVectorParameterValue(TEXT("Color"), Color);
+			D->SetVectorParameterValue(TEXT("BaseColor"), Color);
+		}
+	};
 
-	// Neon strip along the back wall.
-	Box(FVector(0.f, -735.f, 260.f), FVector(20.f, 0.1f, 0.1f), FLinearColor(0.1f, 1.f, 0.9f) * 8.f);
+	// ---- Bright cut-away restroom in the style of an idle tycoon: tall walls behind, low walls in front.
+	const FLinearColor Teal(0.16f, 0.66f, 0.70f), Cream(0.96f, 0.92f, 0.82f), Gold(0.95f, 0.76f, 0.3f);
 
-	// Decor from the imported Kenney kit (CC0): plants, doors, sinks, mirrors, lamps, bins and mats.
+	// Grass all around, a sidewalk and a road with parked cars in front.
+	Box(FVector(0.f, 150.f, -45.f), FVector(90.f, 90.f, 0.3f), FLinearColor(0.35f, 0.72f, 0.25f));
+	Box(FVector(0.f, 1140.f, -28.f), FVector(26.f, 1.f, 0.1f), FLinearColor(0.82f, 0.82f, 0.8f));
+	Box(FVector(0.f, 1560.f, -30.f), FVector(60.f, 4.4f, 0.1f), FLinearColor(0.27f, 0.29f, 0.33f));
+	for (int32 d = -9; d <= 9; d++) Box(FVector(d * 180.f, 1560.f, -24.f), FVector(0.9f, 0.1f, 0.02f), FLinearColor(0.95f, 0.95f, 0.9f));
+
+	// Slab and checkerboard tiles.
+	Box(FVector(0.f, 140.f, -15.f), FVector(22.8f, 18.6f, 0.3f), FLinearColor(0.93f, 0.88f, 0.74f));
+	for (int32 ix = -5; ix <= 5; ix++)
+		for (int32 iy = 0; iy < 9; iy++)
+			Box(FVector(ix * 200.f, -660.f + iy * 200.f, 1.f), FVector(2.f, 2.f, 0.02f), ((ix + iy) & 1) ? FLinearColor(0.57f, 0.81f, 0.78f) : FLinearColor(0.97f, 0.94f, 0.85f));
+
+	// Tall back wall (y = -780) and left wall (x = -1120): teal with a cream wainscot and gold trim.
+	BoxFlat(FVector(0.f, -780.f, 150.f), FVector(22.8f, 0.3f, 3.f), Teal);
+	BoxFlat(FVector(0.f, -762.f, 55.f), FVector(22.6f, 0.1f, 1.1f), Cream);
+	BoxFlat(FVector(0.f, -758.f, 112.f), FVector(22.6f, 0.14f, 0.05f), Gold);
+	BoxFlat(FVector(0.f, -780.f, 303.f), FVector(22.8f, 0.4f, 0.08f), Gold);
+	BoxFlat(FVector(-1120.f, 140.f, 150.f), FVector(0.3f, 18.6f, 3.f), Teal * 0.82f);
+	BoxFlat(FVector(-1102.f, 140.f, 55.f), FVector(0.1f, 18.4f, 1.1f), Cream);
+	BoxFlat(FVector(-1098.f, 140.f, 112.f), FVector(0.14f, 18.4f, 0.05f), Gold);
+	BoxFlat(FVector(-1120.f, 140.f, 303.f), FVector(0.4f, 18.6f, 0.08f), Gold);
+
+	// Low cut-away walls on the camera side. The right wall has a gap at y 700..1040 as the entrance.
+	BoxFlat(FVector(0.f, 1060.f, 30.f), FVector(22.8f, 0.3f, 0.6f), Teal);
+	BoxFlat(FVector(0.f, 1060.f, 62.f), FVector(23.f, 0.4f, 0.08f), Gold);
+	BoxFlat(FVector(1120.f, -40.f, 30.f), FVector(0.3f, 14.4f, 0.6f), Teal);
+	BoxFlat(FVector(1120.f, -40.f, 62.f), FVector(0.4f, 14.6f, 0.08f), Gold);
+
+	// Decor from the imported Kenney kit (CC0). The mesh is the actor root, so the TTFit offset is added to the spawn position.
 	auto Decor = [&](const TCHAR* Name, FVector Loc, float Yaw, float Height)
 	{
 		UStaticMesh* M = TTMesh(Name);
@@ -123,69 +166,72 @@ void ATTGameMode::BuildRoom()
 		AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(Loc, FRotator(0.f, Yaw, 0.f));
 		A->SetMobility(EComponentMobility::Movable);
 		TTFit(A->GetStaticMeshComponent(), M, Height);
-		A->GetStaticMeshComponent()->AddRelativeLocation(Loc); // the mesh is the actor root, so TTFit's offset must be added to the spawn position
+		A->GetStaticMeshComponent()->AddRelativeLocation(Loc);
 	};
-	Decor(TEXT("doorway"), FVector(930.f, 940.f, 0.f), 0.f, 260.f);          // entrance door
-	Decor(TEXT("rugDoormat"), FVector(930.f, 820.f, 1.f), 0.f, 6.f);
+	Decor(TEXT("rugDoormat"), FVector(1040.f, 870.f, 2.f), 90.f, 6.f);
 	for (int32 i = 0; i < 4; i++)
 	{
-		Decor(i % 2 ? TEXT("bathroomSink") : TEXT("bathroomSinkSquare"), FVector(1060.f, -300.f + i * 190.f, 0.f), 90.f, 95.f);
-		Decor(TEXT("bathroomMirror"), FVector(1085.f, -300.f + i * 190.f, 130.f), 90.f, 100.f);
+		Decor(i % 2 ? TEXT("bathroomSink") : TEXT("bathroomSinkSquare"), FVector(-1060.f, -380.f + i * 200.f, 0.f), -90.f, 95.f);
+		Decor(TEXT("bathroomMirror"), FVector(-1092.f, -380.f + i * 200.f, 130.f), -90.f, 100.f);
 	}
-	Decor(TEXT("pottedPlant"), FVector(-1030.f, 860.f, 0.f), 0.f, 140.f);
-	Decor(TEXT("pottedPlant"), FVector(-1030.f, -690.f, 0.f), 0.f, 120.f);
-	Decor(TEXT("pottedPlant"), FVector(1030.f, -690.f, 0.f), 0.f, 130.f);
-	Decor(TEXT("plantSmall1"), FVector(-1030.f, 300.f, 0.f), 0.f, 70.f);   // flowers along the wall
-	Decor(TEXT("plantSmall2"), FVector(-1030.f, 500.f, 0.f), 0.f, 65.f);
-	Decor(TEXT("plantSmall3"), FVector(-1030.f, 100.f, 0.f), 0.f, 75.f);
-	Decor(TEXT("trashcan"), FVector(850.f, 880.f, 0.f), 0.f, 70.f);
-	Decor(TEXT("lampRoundFloor"), FVector(-1030.f, 700.f, 0.f), 0.f, 170.f);
-	Decor(TEXT("lampRoundFloor"), FVector(1030.f, 880.f, 0.f), 0.f, 170.f);
-	Decor(TEXT("benchCushion"), FVector(-850.f, 120.f, 0.f), 90.f, 50.f);
+	Decor(TEXT("pottedPlant"), FVector(-1040.f, 980.f, 0.f), 0.f, 150.f);
+	Decor(TEXT("pottedPlant"), FVector(-1040.f, -700.f, 0.f), 0.f, 130.f);
+	Decor(TEXT("pottedPlant"), FVector(1040.f, -700.f, 0.f), 0.f, 140.f);
+	Decor(TEXT("plantSmall1"), FVector(-1040.f, 520.f, 0.f), 0.f, 75.f);
+	Decor(TEXT("plantSmall2"), FVector(-1040.f, 680.f, 0.f), 0.f, 70.f);
+	Decor(TEXT("plantSmall3"), FVector(-1040.f, 840.f, 0.f), 0.f, 80.f);
+	Decor(TEXT("trashcan"), FVector(1020.f, 640.f, 0.f), 0.f, 75.f);
+	Decor(TEXT("lampRoundFloor"), FVector(-1040.f, 400.f, 0.f), 0.f, 175.f);
+	Decor(TEXT("lampRoundFloor"), FVector(1040.f, -300.f, 0.f), 0.f, 175.f);
+	Decor(TEXT("benchCushion"), FVector(-900.f, 960.f, 0.f), 0.f, 55.f);
 
-	// Floor tiles from the kit on top of the base slab.
-	if (UStaticMesh* TileMesh = TTMesh(TEXT("floorFull")))
+	// Parked cars along the road (Kenney Car Kit, CC0).
+	static const TCHAR* Cars[] = { TEXT("sedan"), TEXT("suv"), TEXT("taxi"), TEXT("hatchback-sports"), TEXT("van") };
+	for (int32 c = 0; c < 5; c++)
 	{
-		const FBox TB = TileMesh->GetBoundingBox();
-		const float TS = 200.f / FMath::Max(1.f, TB.GetSize().X);
-		for (int32 ix = -5; ix <= 5; ix++)
+		if (UStaticMesh* CM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Models/Cars/%s.%s"), Cars[c], Cars[c])))
 		{
-			for (int32 iy = 0; iy < 8; iy++)
-			{
-				AStaticMeshActor* T = World->SpawnActor<AStaticMeshActor>(FVector(ix * 200.f, -550.f + iy * 200.f, 0.f), FRotator::ZeroRotator);
-				T->SetMobility(EComponentMobility::Movable);
-				UStaticMeshComponent* TM = T->GetStaticMeshComponent();
-				TM->SetStaticMesh(TileMesh);
-				TM->SetCollisionProfileName(TEXT("NoCollision"));
-				T->SetActorScale3D(FVector(TS, TS, TS));
-				T->SetActorLocation(FVector(ix * 200.f, -550.f + iy * 200.f, 1.f - TB.Max.Z * TS) - FVector(TB.GetCenter().X * TS, TB.GetCenter().Y * TS, 0.f));
-			}
+			AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(FVector::ZeroVector, FRotator(0.f, TTData::CarYaw, 0.f));
+			A->SetMobility(EComponentMobility::Movable);
+			TTFit(A->GetStaticMeshComponent(), CM, 130.f);
+			A->GetStaticMeshComponent()->AddRelativeLocation(FVector(-900.f + c * 450.f, 1470.f, -28.f));
 		}
 	}
 
-	// Cinematic grade: bloom for the neon strip, soft vignette, richer colour.
+	// Bright, warm look with gentle bloom.
 	APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator);
 	PPV->bUnbound = true;
 	PPV->Settings.bOverride_BloomIntensity = true;
-	PPV->Settings.BloomIntensity = 1.6f;
+	PPV->Settings.BloomIntensity = 0.35f;
 	PPV->Settings.bOverride_VignetteIntensity = true;
-	PPV->Settings.VignetteIntensity = 0.45f;
+	PPV->Settings.VignetteIntensity = 0.12f;
 	PPV->Settings.bOverride_ColorSaturation = true;
-	PPV->Settings.ColorSaturation = FVector4(1.18f, 1.18f, 1.18f, 1.f);
+	PPV->Settings.ColorSaturation = FVector4(1.28f, 1.28f, 1.28f, 1.f);
 	PPV->Settings.bOverride_AutoExposureBias = true;
-	PPV->Settings.AutoExposureBias = 0.2f;
+	PPV->Settings.AutoExposureBias = -0.2f;
+	// Lumen GI made the thin scaled walls render black; classic lighting keeps the cartoon look clean and cheap on mobile too.
+	PPV->Settings.bOverride_DynamicGlobalIlluminationMethod = true;
+	PPV->Settings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+	PPV->Settings.bOverride_ReflectionMethod = true;
+	PPV->Settings.ReflectionMethod = EReflectionMethod::None;
 
-	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector(0.f, 0.f, 800.f), FRotator(-55.f, 30.f, 0.f));
+	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector(0.f, 0.f, 800.f), FRotator(-48.f, 45.f, 0.f));
 	Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-	Sun->GetLightComponent()->SetIntensity(1.6f);
+	Sun->GetLightComponent()->SetIntensity(3.2f);
+	Sun->GetLightComponent()->SetLightColor(FLinearColor(1.f, 0.96f, 0.88f));
+
+	ASkyLight* Sky = World->SpawnActor<ASkyLight>(FVector(0.f, 0.f, 1000.f), FRotator::ZeroRotator);
+	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Sky->GetLightComponent()->SetIntensity(1.4f);
+	Sky->GetLightComponent()->RecaptureSky();
 
 	for (int32 i = 0; i < 4; i++)
 	{
 		APointLight* L = World->SpawnActor<APointLight>(FVector(-700.f + i * 470.f, 100.f, 450.f), FRotator::ZeroRotator);
 		L->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-		L->PointLightComponent->SetIntensity(9000.f);
-		L->PointLightComponent->SetAttenuationRadius(1400.f);
-		L->PointLightComponent->SetLightColor(i % 2 ? FLinearColor(0.7f, 0.9f, 1.f) : FLinearColor(1.f, 0.85f, 0.9f));
+		L->PointLightComponent->SetIntensity(2500.f);
+		L->PointLightComponent->SetAttenuationRadius(1600.f);
+		L->PointLightComponent->SetLightColor(FLinearColor(1.f, 0.93f, 0.82f));
 	}
 }
 
@@ -272,7 +318,7 @@ void ATTGameMode::SpawnCustomer()
 	if (Fee > Types[Index].MaxPrice * (1.f + 0.15f * Comfort)) { TurnedAway++; return; }       // price too high
 	if (Queue.Num() >= TTData::MaxQueue) { TurnedAway++; return; }  // queue is full
 
-	ATTCustomer* C = GetWorld()->SpawnActor<ATTCustomer>(FVector(950.f, 850.f, 85.f), FRotator::ZeroRotator);
+	ATTCustomer* C = GetWorld()->SpawnActor<ATTCustomer>(GetExitPoint(), FRotator::ZeroRotator);
 	if (!C) return;
 	C->Init(Index, this, PickLook());
 	Queue.Add(C);

@@ -6,14 +6,24 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 
+static FLinearColor SRGB(int32 R, int32 G, int32 B, int32 A = 255) { return FLinearColor::FromSRGBColor(FColor((uint8)R, (uint8)G, (uint8)B, (uint8)A)); }
+
 void ATTHUD::Button(const FString& Label, const FName& Id, float X, float Y, float W, float H, bool bEnabled)
 {
-	const FLinearColor Fill = bEnabled ? FLinearColor(0.05f, 0.08f, 0.13f, 0.92f) : FLinearColor(0.12f, 0.12f, 0.15f, 0.9f);
-	DrawRect(Fill, X, Y, W, H);
-	DrawRect(bEnabled ? FLinearColor(0.93f, 0.78f, 0.45f) : FLinearColor(0.35f, 0.35f, 0.4f), X, Y, W, 3.f);
+	// Bright, candy-coloured buttons like an idle tycoon: one colour per action, grey when unaffordable.
+	FLinearColor Base = SRGB(247, 148, 29);
+	if (Id == "Build") Base = SRGB(52, 168, 83);
+	else if (Id == "Hire") Base = SRGB(41, 121, 226);
+	else if (Id == "Upgrade") Base = SRGB(142, 84, 214);
+	else if (Id == "Start") Base = SRGB(52, 168, 83);
+	if (!bEnabled) Base = SRGB(120, 126, 138);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.25f), X + 3.f, Y + 6.f, W, H);          // soft drop shadow
+	DrawRect(Base * 0.55f, X, Y + 5.f, W, H);   // darker base for a pressed-button depth
+	DrawRect(Base, X, Y, W, H - 2.f);
+	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.28f), X, Y, W, (H - 2.f) * 0.45f);       // glossy highlight
 	float TW = 0.f, TH = 0.f;
-	GetTextSize(Label, TW, TH, GEngine->GetLargeFont(), 0.85f);
-	DrawText(Label, bEnabled ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.65f), X + (W - TW) * 0.5f, Y + (H - TH) * 0.5f, GEngine->GetLargeFont(), 0.85f);
+	GetTextSize(Label, TW, TH, GEngine->GetLargeFont(), 0.9f);
+	DrawText(Label, FLinearColor::White, X + (W - TW) * 0.5f, Y + (H - TH) * 0.5f - 1.f, GEngine->GetLargeFont(), 0.9f);
 	AddHitBox(FVector2D(X, Y), FVector2D(W, H), Id, true, 10);
 }
 
@@ -57,17 +67,21 @@ void ATTHUD::DrawHUD()
 		return;
 	}
 
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, W, 70.f);
+	DrawRect(SRGB(235, 120, 20, 245), 0.f, 0.f, W, 70.f);
+	DrawRect(SRGB(255, 255, 255, 40), 0.f, 0.f, W, 28.f);
 	const FString Top = FString::Printf(TEXT("$%.2f     Day %d     Rating %.1f / 5     Fee $%.2f     Stalls %d/%d     Cleaners %d     Queue %d/%d     Served %d     Lost %d"),
 		GM->Cash, GM->Day, GM->Reputation, GM->Fee, GM->Stalls.Num(), TTData::MaxStalls, GM->Employees, GM->Queue.Num(), TTData::MaxQueue, GM->Served, GM->Lost);
-	DrawText(Top, FLinearColor(0.93f, 0.78f, 0.45f), 24.f, 20.f, Font, 1.0f);
+	DrawText(Top, FLinearColor::White, 24.f, 20.f, Font, 1.0f);
 
-	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.15f), 0.f, 66.f, W, 4.f);
-	DrawRect(FLinearColor(0.93f, 0.78f, 0.45f), 0.f, 66.f, W * (GM->DayTime / TTData::DayLengthSeconds), 4.f);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.25f), 0.f, 66.f, W, 4.f);
+	DrawRect(FLinearColor(1.f, 0.95f, 0.5f), 0.f, 66.f, W * (GM->DayTime / TTData::DayLengthSeconds), 4.f);
 
 	if (GM->MessageTime > 0.f)
 	{
-		DrawText(GM->Message, FLinearColor::White, 24.f, 90.f, Font, 1.0f);
+		float MW = 0.f, MH = 0.f;
+		GetTextSize(GM->Message, MW, MH, Font, 1.0f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 16.f, 82.f, MW + 24.f, MH + 14.f);
+		DrawText(GM->Message, FLinearColor::White, 28.f, 89.f, Font, 1.0f);
 	}
 
 	if (ATTPlayer* P = Cast<ATTPlayer>(GetOwningPawn()))

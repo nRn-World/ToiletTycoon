@@ -60,7 +60,7 @@ void ATTCustomer::Tick(float DeltaSeconds)
 	switch (State)
 	{
 	case ETTCustomerState::Queueing:
-		if (MoveToward(Target, DeltaSeconds)) SetActorRotation(FRotator(0.f, 90.f + TTData::CharacterYawOffset, 0.f)); // wait facing the camera
+		if (MoveToward(Target, DeltaSeconds)) SetActorRotation(FRotator(0.f, 45.f + TTData::CharacterYawOffset, 0.f)); // wait facing the camera
 		WaitTime += DeltaSeconds;
 		if (WaitTime > T.Patience) GM->OnCustomerGaveUp(this);
 		break;

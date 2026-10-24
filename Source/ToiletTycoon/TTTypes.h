@@ -36,6 +36,7 @@ namespace TTData
 
 	constexpr float CharacterYawOffset = -90.f; // Kenney characters face +Y
 	constexpr float ToiletYaw = 90.f;
+	constexpr float CarYaw = 0.f;
 	constexpr float StartingCash = 75.f;
 	constexpr float StallPrice = 80.f;
 	constexpr int32 MaxStalls = 6;

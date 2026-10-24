@@ -28,9 +28,9 @@ ATTStall::ATTStall()
 	UStaticMesh* CylMesh = Cyl.Succeeded() ? Cyl.Object : nullptr;
 	Body = MakePart(TEXT("Body"), CubeMesh, FVector(0.f, 0.f, 0.f), FVector(2.4f, 2.6f, 0.15f), TEXT("BlockAll"));
 	Bowl = MakePart(TEXT("Bowl"), CylMesh, FVector(0.f, -60.f, 0.f), FVector(1.f), TEXT("NoCollision"));
-	WallL = MakePart(TEXT("WallL"), CubeMesh, FVector(-120.f, 0.f, 120.f), FVector(0.08f, 2.6f, 2.4f), TEXT("BlockAll"));
-	WallR = MakePart(TEXT("WallR"), CubeMesh, FVector(120.f, 0.f, 120.f), FVector(0.08f, 2.6f, 2.4f), TEXT("BlockAll"));
-	WallBack = MakePart(TEXT("WallBack"), CubeMesh, FVector(0.f, -130.f, 120.f), FVector(2.4f, 0.08f, 2.4f), TEXT("BlockAll"));
+	WallL = MakePart(TEXT("WallL"), CubeMesh, FVector(-120.f, 0.f, 70.f), FVector(0.08f, 2.6f, 1.4f), TEXT("BlockAll"));
+	WallR = MakePart(TEXT("WallR"), CubeMesh, FVector(120.f, 0.f, 70.f), FVector(0.08f, 2.6f, 1.4f), TEXT("BlockAll"));
+	WallBack = MakePart(TEXT("WallBack"), CubeMesh, FVector(0.f, -130.f, 70.f), FVector(2.4f, 0.08f, 1.4f), TEXT("BlockAll"));
 }
 
 void ATTStall::BeginPlay()
@@ -39,7 +39,13 @@ void ATTStall::BeginPlay()
 	BodyMat = TTTint(Body, FLinearColor::White);
 	TTFit(Bowl, TTMesh(TEXT("toilet")), 85.f, 15.f);
 	Bowl->SetRelativeRotation(FRotator(0.f, TTData::ToiletYaw, 0.f));
-	for (UStaticMeshComponent* W : { WallL, WallR, WallBack }) TTTint(W, FLinearColor(0.3f, 0.55f, 0.75f));
+	// Cubicle partitions use the unlit flat material so they stay bright and cartoon-clean.
+	UMaterialInterface* Flat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Flat.M_Flat"));
+	for (UStaticMeshComponent* W : { WallL, WallR, WallBack })
+	{
+		if (Flat) W->SetMaterial(0, Flat);
+		if (UMaterialInstanceDynamic* D = W->CreateAndSetMaterialInstanceDynamic(0)) D->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.93f, 0.86f, 0.7f));
+	}
 	Refresh();
 }
 
