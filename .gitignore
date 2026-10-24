@@ -1,0 +1,10 @@
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Packaged/
+ThirdParty/
+*.log
+/*.png
+*.sln
+.vs/
