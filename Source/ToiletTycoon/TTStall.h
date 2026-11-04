@@ -28,6 +28,12 @@ public:
 	bool bClaimed = false; // an employee is already on the way to clean it
 	float Cleanliness = 1.f;
 
+	// Stall ID for UI tracking
+	int32 StallIndex = -1;
+
+	// Visual feedback for dirty level
+	float DirtLevel = 0.f; // 0..1
+
 protected:
 	virtual void BeginPlay() override;
 	void Refresh();
@@ -38,4 +44,7 @@ protected:
 	UPROPERTY() UStaticMeshComponent* WallR;
 	UPROPERTY() UStaticMeshComponent* WallBack;
 	UPROPERTY() UMaterialInstanceDynamic* BodyMat;
+
+	// Sparkle effect particles (using small meshes as cheap particle stand-ins)
+	UPROPERTY() TArray<UStaticMeshComponent*> DirtParticles;
 };

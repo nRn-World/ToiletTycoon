@@ -44,11 +44,11 @@ void ATTGameMode::BeginPlay()
 		UGameplayStatics::SpawnSound2D(this, Music, 0.45f);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
-		PC->bShowMouseCursor = true; // buttons and tap-to-move
+		PC->bShowMouseCursor = true;
 		PC->bEnableClickEvents = true;
 	}
 
-	int32 StallCount = 2; // the starter stalls are free
+	int32 StallCount = 2;
 	if (UTTSave* Save = Cast<UTTSave>(UGameplayStatics::LoadGameFromSlot(TEXT("TTProgress"), 0)))
 	{
 		Cash = Save->Cash;
@@ -61,11 +61,30 @@ void ATTGameMode::BeginPlay()
 		const int32 SavedEmployees = FMath::Clamp(Save->Employees, 0, 4);
 		for (int32 i = 0; i < SavedEmployees; i++) HireEmployee();
 		StallCount = FMath::Clamp(Save->StallCount, 2, TTData::MaxStalls);
-		Say(FString::Printf(TEXT("Welcome back! Day %d."), Day));
+
+		// Restore persistent stats
+		TotalCleaned = Save->TotalCleaned;
+		TotalServed = Save->TotalServed;
+		TotalEarned = Save->TotalEarned;
+		BestCombo = Save->BestCombo;
+		VIPsServed = Save->VIPsServed;
+		PrestigeLevel = Save->PrestigeLevel;
+		PrestigeBonus = Save->PrestigeBonus;
+		MarketingLevel = Save->MarketingLevel;
+
+		// Restore unlocked achievements
+		if (!Save->UnlockedAchievements.IsEmpty())
+		{
+			TArray<FString> Parts;
+			Save->UnlockedAchievements.ParseIntoArray(Parts, TEXT(";"), true);
+			for (const FString& P : Parts) UnlockedSet.Add(P);
+		}
+
+		Say(FString::Printf(TEXT("Welcome back! Day %d - %s"), Day, TTData::SeasonName(TTData::SeasonForDay(Day))));
 	}
 	else
 	{
-		Say(TEXT("Welcome! Keep the stalls clean and the queue short."));
+		Say(TEXT("Welcome to Toilet Tycoon! Keep stalls clean and customers happy."));
 	}
 	for (int32 i = 0; i < StallCount; i++) BuyStall(true);
 }
@@ -82,6 +101,24 @@ void ATTGameMode::SaveProgress()
 	Save->Lost = Lost;
 	Save->Comfort = Comfort;
 	Save->Employees = Employees;
+	Save->TotalCleaned = TotalCleaned;
+	Save->TotalServed = TotalServed;
+	Save->TotalEarned = TotalEarned;
+	Save->BestCombo = BestCombo;
+	Save->VIPsServed = VIPsServed;
+	Save->PrestigeLevel = PrestigeLevel;
+	Save->PrestigeBonus = PrestigeBonus;
+	Save->MarketingLevel = MarketingLevel;
+
+	// Serialize achievements
+	FString AchStr;
+	for (const FString& A : UnlockedSet)
+	{
+		if (!AchStr.IsEmpty()) AchStr += TEXT(";");
+		AchStr += A;
+	}
+	Save->UnlockedAchievements = AchStr;
+
 	UGameplayStatics::SaveGameToSlot(Save, TEXT("TTProgress"), 0);
 }
 
@@ -105,11 +142,10 @@ void ATTGameMode::BuildRoom()
 		M->SetStaticMesh(Cube);
 		M->SetMaterial(0, Mat);
 		A->SetActorScale3D(Scale);
-		M->SetCastShadow(false); // very long thin boxes self-shadow into solid black walls; the room shell needs no shadows
+		M->SetCastShadow(false);
 		TTTint(M, Color);
 	};
 
-	// Unlit flat colour (M_Flat) for the walls: always saturated and cartoon-clean, whatever the lights do.
 	UMaterialInterface* FlatMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Flat.M_Flat"));
 	auto BoxFlat = [&](FVector Loc, FVector Scale, FLinearColor Color)
 	{
@@ -127,22 +163,21 @@ void ATTGameMode::BuildRoom()
 		}
 	};
 
-	// ---- Bright cut-away restroom in the style of an idle tycoon: tall walls behind, low walls in front.
 	const FLinearColor Teal(0.16f, 0.66f, 0.70f), Cream(0.96f, 0.92f, 0.82f), Gold(0.95f, 0.76f, 0.3f);
 
-	// Grass all around, a sidewalk and a road with parked cars in front.
+	// Grass, sidewalk, road
 	Box(FVector(0.f, 150.f, -45.f), FVector(90.f, 90.f, 0.3f), FLinearColor(0.35f, 0.72f, 0.25f));
 	Box(FVector(0.f, 1140.f, -28.f), FVector(26.f, 1.f, 0.1f), FLinearColor(0.82f, 0.82f, 0.8f));
 	Box(FVector(0.f, 1560.f, -30.f), FVector(60.f, 4.4f, 0.1f), FLinearColor(0.27f, 0.29f, 0.33f));
 	for (int32 d = -9; d <= 9; d++) Box(FVector(d * 180.f, 1560.f, -24.f), FVector(0.9f, 0.1f, 0.02f), FLinearColor(0.95f, 0.95f, 0.9f));
 
-	// Slab and checkerboard tiles.
+	// Slab and checkerboard tiles
 	Box(FVector(0.f, 140.f, -15.f), FVector(22.8f, 18.6f, 0.3f), FLinearColor(0.93f, 0.88f, 0.74f));
 	for (int32 ix = -5; ix <= 5; ix++)
 		for (int32 iy = 0; iy < 9; iy++)
 			Box(FVector(ix * 200.f, -660.f + iy * 200.f, 1.f), FVector(2.f, 2.f, 0.02f), ((ix + iy) & 1) ? FLinearColor(0.57f, 0.81f, 0.78f) : FLinearColor(0.97f, 0.94f, 0.85f));
 
-	// Tall back wall (y = -780) and left wall (x = -1120): teal with a cream wainscot and gold trim.
+	// Walls
 	BoxFlat(FVector(0.f, -780.f, 150.f), FVector(22.8f, 0.3f, 3.f), Teal);
 	BoxFlat(FVector(0.f, -762.f, 55.f), FVector(22.6f, 0.1f, 1.1f), Cream);
 	BoxFlat(FVector(0.f, -758.f, 112.f), FVector(22.6f, 0.14f, 0.05f), Gold);
@@ -152,13 +187,13 @@ void ATTGameMode::BuildRoom()
 	BoxFlat(FVector(-1098.f, 140.f, 112.f), FVector(0.14f, 18.4f, 0.05f), Gold);
 	BoxFlat(FVector(-1120.f, 140.f, 303.f), FVector(0.4f, 18.6f, 0.08f), Gold);
 
-	// Low cut-away walls on the camera side. The right wall has a gap at y 700..1040 as the entrance.
+	// Low cut-away walls
 	BoxFlat(FVector(0.f, 1060.f, 30.f), FVector(22.8f, 0.3f, 0.6f), Teal);
 	BoxFlat(FVector(0.f, 1060.f, 62.f), FVector(23.f, 0.4f, 0.08f), Gold);
 	BoxFlat(FVector(1120.f, -40.f, 30.f), FVector(0.3f, 14.4f, 0.6f), Teal);
 	BoxFlat(FVector(1120.f, -40.f, 62.f), FVector(0.4f, 14.6f, 0.08f), Gold);
 
-	// Decor from the imported Kenney kit (CC0). The mesh is the actor root, so the TTFit offset is added to the spawn position.
+	// Decor
 	auto Decor = [&](const TCHAR* Name, FVector Loc, float Yaw, float Height)
 	{
 		UStaticMesh* M = TTMesh(Name);
@@ -185,7 +220,7 @@ void ATTGameMode::BuildRoom()
 	Decor(TEXT("lampRoundFloor"), FVector(1040.f, -300.f, 0.f), 0.f, 175.f);
 	Decor(TEXT("benchCushion"), FVector(-900.f, 960.f, 0.f), 0.f, 55.f);
 
-	// Parked cars along the road (Kenney Car Kit, CC0).
+	// Parked cars
 	static const TCHAR* Cars[] = { TEXT("sedan"), TEXT("suv"), TEXT("taxi"), TEXT("hatchback-sports"), TEXT("van") };
 	for (int32 c = 0; c < 5; c++)
 	{
@@ -198,7 +233,7 @@ void ATTGameMode::BuildRoom()
 		}
 	}
 
-	// Bright, warm look with gentle bloom.
+	// Post-processing
 	APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator);
 	PPV->bUnbound = true;
 	PPV->Settings.bOverride_BloomIntensity = true;
@@ -209,12 +244,12 @@ void ATTGameMode::BuildRoom()
 	PPV->Settings.ColorSaturation = FVector4(1.28f, 1.28f, 1.28f, 1.f);
 	PPV->Settings.bOverride_AutoExposureBias = true;
 	PPV->Settings.AutoExposureBias = -0.2f;
-	// Lumen GI made the thin scaled walls render black; classic lighting keeps the cartoon look clean and cheap on mobile too.
 	PPV->Settings.bOverride_DynamicGlobalIlluminationMethod = true;
 	PPV->Settings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
 	PPV->Settings.bOverride_ReflectionMethod = true;
 	PPV->Settings.ReflectionMethod = EReflectionMethod::None;
 
+	// Lighting
 	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector(0.f, 0.f, 800.f), FRotator(-48.f, 45.f, 0.f));
 	Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 	Sun->GetLightComponent()->SetIntensity(3.2f);
@@ -242,7 +277,16 @@ void ATTGameMode::BuyStall(bool bFree)
 	ATTStall* S = GetWorld()->SpawnActor<ATTStall>(StallSlot(Stalls.Num()), FRotator::ZeroRotator);
 	if (!S) return;
 	Stalls.Add(S);
-	if (!bFree) { Cash -= TTData::StallPrice; Say(TEXT("New stall built!")); TTPlay(GetWorld(), TEXT("sfx_confirm")); TTPlay(GetWorld(), TEXT("sfx_door"), 0.6f); SaveProgress(); }
+	if (!bFree)
+	{
+		Cash -= TTData::StallPrice;
+		Say(TEXT("New stall built!"));
+		TTPlay(GetWorld(), TEXT("sfx_confirm"));
+		TTPlay(GetWorld(), TEXT("sfx_door"), 0.6f);
+		AddNotification(TEXT("New stall constructed!"), FLinearColor(0.3f, 0.9f, 0.4f));
+		SaveProgress();
+		CheckAchievements();
+	}
 }
 
 void ATTGameMode::HireEmployee()
@@ -255,9 +299,11 @@ void ATTGameMode::HireEmployee()
 		Cash -= HireCost();
 		Say(TEXT("Cleaner hired! Wage is $4 per day."));
 		TTPlay(GetWorld(), TEXT("sfx_confirm"));
+		AddNotification(TEXT("New cleaner on the team!"), FLinearColor(0.3f, 0.6f, 1.0f));
 	}
 	ATTEmployee* E = GetWorld()->SpawnActor<ATTEmployee>(FVector(900.f, -200.f, 85.f), FRotator::ZeroRotator);
 	if (E) { E->Init(this); Employees++; }
+	CheckAchievements();
 }
 
 void ATTGameMode::UpgradeComfort()
@@ -268,6 +314,69 @@ void ATTGameMode::UpgradeComfort()
 	Comfort++;
 	Say(FString::Printf(TEXT("Comfort level %d: bigger tips and happier guests."), Comfort));
 	TTPlay(GetWorld(), TEXT("sfx_confirm"));
+	AddNotification(FString::Printf(TEXT("Comfort upgraded to level %d!"), Comfort), FLinearColor(0.7f, 0.4f, 1.0f));
+	SaveProgress();
+}
+
+void ATTGameMode::BuyMarketing()
+{
+	const float Cost = TTData::MarketingBaseCost * (1 + MarketingLevel);
+	if (Cash < Cost) { Say(TEXT("Not enough cash for marketing.")); TTPlay(GetWorld(), TEXT("sfx_error")); return; }
+	Cash -= Cost;
+	MarketingTimer = TTData::MarketingDuration * (1 + 0.3f * MarketingLevel);
+	MarketingLevel++;
+	Say(TEXT("Marketing campaign launched! Customers incoming!"));
+	TTPlay(GetWorld(), TEXT("sfx_confirm"));
+	AddNotification(TEXT("Marketing active! More customers on the way!"), FLinearColor(1.0f, 0.5f, 0.2f));
+	SaveProgress();
+}
+
+void ATTGameMode::DoPrestige()
+{
+	if (!CanPrestige()) return;
+	PrestigeLevel++;
+	PrestigeBonus = PrestigeLevel * 0.15f; // +15% per prestige level
+	AddNotification(FString::Printf(TEXT("PRESTIGE! Level %d - +%d%% income bonus!"), PrestigeLevel, PrestigeLevel * 15),
+		FLinearColor(1.0f, 0.84f, 0.0f), 8.f);
+	Say(FString::Printf(TEXT("Prestige %d! Permanent +%d%% income!"), PrestigeLevel, PrestigeLevel * 15));
+	TTPlay(GetWorld(), TEXT("sfx_confirm"));
+	TTPlay(GetWorld(), TEXT("sfx_coin"));
+
+	// Reset progress but keep prestige
+	const int32 KeepPrestige = PrestigeLevel;
+	const float KeepBonus = PrestigeBonus;
+	const TSet<FString> KeepAch = UnlockedSet;
+
+	Cash = TTData::StartingCash + 50.f * PrestigeLevel; // starting bonus
+	Fee = 1.5f;
+	Reputation = 3.f;
+	Day = 1;
+	DayTime = 0.f;
+	Served = 0;
+	Lost = 0;
+	TurnedAway = 0;
+	Comfort = 0;
+	Employees = 0;
+	TotalCleaned = 0;
+	TotalServed = 0;
+	TotalEarned = 0.f;
+	BestCombo = 0;
+	VIPsServed = 0;
+	TodayServed = 0;
+	TodayCleaned = 0;
+	TodayEarned = 0.f;
+	TodayLost = 0;
+
+	PrestigeLevel = KeepPrestige;
+	PrestigeBonus = KeepBonus;
+	UnlockedSet = KeepAch;
+
+	// Remove all existing stalls and employees
+	for (ATTStall* S : Stalls) { if (S) S->Destroy(); }
+	Stalls.Empty();
+	// Employees are managed via the GM - they'll be recreated on load
+
+	for (int32 i = 0; i < 2; i++) BuyStall(true);
 	SaveProgress();
 }
 
@@ -315,8 +424,12 @@ void ATTGameMode::SpawnCustomer()
 		if (Pick <= 0.f) break;
 	}
 
-	if (Fee > Types[Index].MaxPrice * (1.f + 0.15f * Comfort)) { TurnedAway++; return; }       // price too high
-	if (Queue.Num() >= TTData::MaxQueue) { TurnedAway++; return; }  // queue is full
+	// Apply multipliers for max price
+	float PriceMul = 1.f + 0.15f * Comfort + PrestigeBonus;
+	if (ActiveEvent.EventData) PriceMul *= ActiveEvent.EventData->TipMul;
+
+	if (Fee > Types[Index].MaxPrice * PriceMul) { TurnedAway++; return; }
+	if (Queue.Num() >= TTData::MaxQueue) { TurnedAway++; return; }
 
 	ATTCustomer* C = GetWorld()->SpawnActor<ATTCustomer>(GetExitPoint(), FRotator::ZeroRotator);
 	if (!C) return;
@@ -324,45 +437,285 @@ void ATTGameMode::SpawnCustomer()
 	Queue.Add(C);
 }
 
+void ATTGameMode::RollDailyEvent()
+{
+	const TArray<FTTEvent>& Evts = TTData::Events();
+	float TotalW = 0.f;
+	for (const FTTEvent& E : Evts) TotalW += E.Weight;
+	float Pick = FMath::FRand() * TotalW;
+	int32 Idx = 0;
+	for (; Idx < Evts.Num() - 1; Idx++)
+	{
+		Pick -= Evts[Idx].Weight;
+		if (Pick <= 0.f) break;
+	}
+
+	const FTTEvent& E = Evts[Idx];
+	ActiveEvent.EventData = &E;
+	ActiveEvent.TimeRemaining = E.Duration > 0.f ? E.Duration : 25.f; // default 25s
+
+	// Apply instant effects
+	Cash += E.CashEffect;
+	Reputation = FMath::Clamp(Reputation + E.ReputationEffect, 1.f, 5.f);
+
+	AddNotification(FString::Printf(TEXT("EVENT: %s"), E.Title), FLinearColor(1.0f, 0.8f, 0.2f), 6.f);
+	Say(FString::Printf(TEXT("%s - %s"), E.Title, E.Description));
+	TTPlay(GetWorld(), E.CashEffect >= 0.f ? TEXT("sfx_confirm") : TEXT("sfx_error"));
+}
+
+void ATTGameMode::PickDailyChallenge()
+{
+	const TArray<FTTChallenge>& Pool = TTData::DailyChallengePool();
+	const int32 Idx = FMath::RandRange(0, Pool.Num() - 1);
+	ActiveChallenge = &Pool[Idx];
+	ChallengeProgress = 0;
+	bChallengeComplete = false;
+	AddNotification(FString::Printf(TEXT("DAILY CHALLENGE: %s"), ActiveChallenge->Description), FLinearColor(0.4f, 0.9f, 1.0f), 6.f);
+}
+
+void ATTGameMode::CheckChallengeProgress(const FString& Type, float Amount)
+{
+	if (!ActiveChallenge || bChallengeComplete) return;
+	if (ActiveChallenge->Type == Type)
+	{
+		ChallengeProgress += (int32)Amount;
+		if (ChallengeProgress >= ActiveChallenge->Target)
+		{
+			bChallengeComplete = true;
+			Cash += ActiveChallenge->Reward;
+			AddNotification(FString::Printf(TEXT("CHALLENGE COMPLETE! +$%.0f"), ActiveChallenge->Reward),
+				FLinearColor(1.0f, 0.9f, 0.2f), 6.f);
+			TTPlay(GetWorld(), TEXT("sfx_coin"));
+			Say(FString::Printf(TEXT("Daily challenge complete! Earned $%.0f bonus!"), ActiveChallenge->Reward));
+		}
+	}
+}
+
+void ATTGameMode::RegisterCombo()
+{
+	if (ComboTimer > 0.f)
+	{
+		ComboCount++;
+	}
+	else
+	{
+		ComboCount = 1;
+	}
+	ComboTimer = TTData::ComboWindow;
+
+	if (ComboCount > BestCombo) BestCombo = ComboCount;
+
+	if (ComboCount >= 2)
+	{
+		const float Bonus = ComboCount * 0.5f;
+		Cash += Bonus;
+		AddNotification(FString::Printf(TEXT("COMBO x%d! +$%.1f bonus!"), ComboCount, Bonus),
+			FLinearColor(1.0f, 0.6f + ComboCount * 0.05f, 0.2f), 3.f);
+		TTPlay(GetWorld(), TEXT("sfx_coin"), 0.5f + ComboCount * 0.1f);
+	}
+	CheckAchievements();
+}
+
+bool ATTGameMode::HasAchievement(const FString& Id) const
+{
+	return UnlockedSet.Contains(Id);
+}
+
+void ATTGameMode::CheckAchievements()
+{
+	const TArray<FTTAchievement>& Achs = TTData::Achievements();
+	for (int32 i = 0; i < Achs.Num(); i++)
+	{
+		if (UnlockedSet.Contains(Achs[i].Id)) continue;
+
+		bool bEarned = false;
+		const FString Id(Achs[i].Id);
+
+		if (Id == TEXT("first_clean") && TotalCleaned >= 1) bEarned = true;
+		else if (Id == TEXT("ten_clean") && TotalCleaned >= 10) bEarned = true;
+		else if (Id == TEXT("fifty_clean") && TotalCleaned >= 50) bEarned = true;
+		else if (Id == TEXT("hundred_served") && TotalServed >= 100) bEarned = true;
+		else if (Id == TEXT("fivehundred_served") && TotalServed >= 500) bEarned = true;
+		else if (Id == TEXT("thousand_cash") && TotalEarned >= 1000.f) bEarned = true;
+		else if (Id == TEXT("fivethousand_cash") && TotalEarned >= 5000.f) bEarned = true;
+		else if (Id == TEXT("five_stars") && Reputation >= 4.95f) bEarned = true;
+		else if (Id == TEXT("full_house") && Stalls.Num() >= 6) bEarned = true;
+		else if (Id == TEXT("team_leader") && Employees >= 4) bEarned = true;
+		else if (Id == TEXT("combo3") && BestCombo >= 3) bEarned = true;
+		else if (Id == TEXT("combo5") && BestCombo >= 5) bEarned = true;
+		else if (Id == TEXT("day10") && Day >= 10) bEarned = true;
+		else if (Id == TEXT("day30") && Day >= 30) bEarned = true;
+		else if (Id == TEXT("vip_served") && VIPsServed >= 10) bEarned = true;
+
+		if (bEarned) UnlockAchievement(i);
+	}
+}
+
+void ATTGameMode::UnlockAchievement(int32 Index)
+{
+	const TArray<FTTAchievement>& Achs = TTData::Achievements();
+	if (Index < 0 || Index >= Achs.Num()) return;
+	const FTTAchievement& A = Achs[Index];
+	if (UnlockedSet.Contains(A.Id)) return;
+	UnlockedSet.Add(A.Id);
+	AddNotification(FString::Printf(TEXT("ACHIEVEMENT: %s - %s"), A.Title, A.Description),
+		FLinearColor(1.0f, 0.84f, 0.0f), 7.f);
+	Say(FString::Printf(TEXT("Achievement unlocked: %s!"), A.Title));
+	TTPlay(GetWorld(), TEXT("sfx_confirm"));
+	TTPlay(GetWorld(), TEXT("sfx_coin"));
+	SaveProgress();
+}
+
+void ATTGameMode::AddNotification(const FString& Text, const FLinearColor& Color, float Duration)
+{
+	FTTNotification N;
+	N.Text = Text;
+	N.Color = Color;
+	N.Duration = Duration;
+	N.Elapsed = 0.f;
+	Notifications.Add(N);
+
+	// Keep max 5 notifications
+	while (Notifications.Num() > 5) Notifications.RemoveAt(0);
+}
+
+float ATTGameMode::GetRushMultiplier() const
+{
+	const float DayProgress = DayTime / TTData::DayLengthSeconds;
+	return TTData::RushHourMul(DayProgress);
+}
+
 void ATTGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	MessageTime -= DeltaSeconds;
-	if (!bStarted) return; // title screen
 
-	// Day clock, with a daily maintenance bill per stall and wages per cleaner.
+	// Update notifications
+	for (int32 i = Notifications.Num() - 1; i >= 0; i--)
+	{
+		Notifications[i].Elapsed += DeltaSeconds;
+		if (Notifications[i].Elapsed >= Notifications[i].Duration)
+			Notifications.RemoveAt(i);
+	}
+
+	if (!bStarted) return;
+
+	// Combo timer decay
+	if (ComboTimer > 0.f)
+	{
+		ComboTimer -= DeltaSeconds;
+		if (ComboTimer <= 0.f) ComboCount = 0;
+	}
+
+	// Marketing timer
+	if (MarketingTimer > 0.f) MarketingTimer -= DeltaSeconds;
+
+	// Active event timer
+	if (ActiveEvent.EventData && ActiveEvent.TimeRemaining > 0.f)
+	{
+		ActiveEvent.TimeRemaining -= DeltaSeconds;
+		if (ActiveEvent.TimeRemaining <= 0.f)
+		{
+			AddNotification(TEXT("Event ended."), FLinearColor(0.7f, 0.7f, 0.7f), 3.f);
+			ActiveEvent.EventData = nullptr;
+		}
+	}
+
+	// Day clock
 	DayTime += DeltaSeconds;
 	if (DayTime >= TTData::DayLengthSeconds)
 	{
 		DayTime = 0.f;
 		Day++;
 		DayLooks.Empty();
-		const float Upkeep = 1.5f * Stalls.Num() + 4.f * Employees;
+		CurrentSeason = TTData::SeasonForDay(Day);
+
+		// Daily costs
+		const float Upkeep = 1.5f * Stalls.Num() + 4.f * Employees + TTData::SupplyCostPerDay * Stalls.Num();
 		Cash -= Upkeep;
-		Say(FString::Printf(TEXT("Day %d begins. Upkeep paid: $%.2f"), Day, Upkeep));
+
+		// Replenish supplies
+		Supplies = FMath::Clamp(Supplies + 0.5f, 0.f, 1.f);
+
+		// Check perfect day achievement
+		if (TodayLost == 0 && TodayServed > 5)
+		{
+			if (!UnlockedSet.Contains(TEXT("no_loss_day")))
+			{
+				for (int32 i = 0; i < TTData::Achievements().Num(); i++)
+				{
+					if (FString(TTData::Achievements()[i].Id) == TEXT("no_loss_day"))
+					{
+						UnlockAchievement(i);
+						break;
+					}
+				}
+			}
+		}
+
+		// Reset daily stats
+		TodayServed = 0;
+		TodayCleaned = 0;
+		TodayEarned = 0.f;
+		TodayLost = 0;
+
+		Say(FString::Printf(TEXT("Day %d begins. %s. Upkeep: $%.2f"), Day, TTData::SeasonName(CurrentSeason), Upkeep));
+		AddNotification(FString::Printf(TEXT("Day %d - %s"), Day, TTData::SeasonName(CurrentSeason)), FLinearColor(0.5f, 0.8f, 1.0f), 5.f);
 		SaveProgress();
 		TTPlay(GetWorld(), TEXT("sfx_daychime"), 0.8f);
+
+		// Roll new event and challenge
+		RollDailyEvent();
+		PickDailyChallenge();
+		CheckAchievements();
 	}
 
-	// New players need to learn that dirty (brown) stalls must be cleaned.
+	// Hint system
 	HintTimer -= DeltaSeconds;
 	if (HintTimer <= 0.f && MessageTime <= 0.f)
 	{
 		for (ATTStall* S : Stalls)
 		{
-			if (S && S->bDirty) { Say(Employees > 0 ? TEXT("Your cleaners are on it.") : TEXT("A stall is dirty - walk up to it (WASD or click the floor) to clean it.")); HintTimer = 14.f; break; }
+			if (S && S->bDirty)
+			{
+				if (Supplies < 0.2f)
+					Say(TEXT("Supplies running low! Restocking costs extra."));
+				else if (Employees > 0)
+					Say(TEXT("Your cleaners are on it."));
+				else
+					Say(TEXT("A stall is dirty - walk up to it (WASD or click) to clean it."));
+				HintTimer = 14.f;
+				break;
+			}
 		}
 	}
 
-	// Better reputation brings more customers.
+	// Supply decay
+	Supplies -= DeltaSeconds * 0.005f * Stalls.Num();
+	Supplies = FMath::Clamp(Supplies, 0.f, 1.f);
+	if (Supplies < 0.1f && MessageTime <= 0.f)
+	{
+		Say(TEXT("Supplies almost empty! Customer satisfaction dropping!"));
+	}
+
+	// Customer spawning with rush hour, season, event and marketing modifiers
 	SpawnTimer -= DeltaSeconds;
 	if (SpawnTimer <= 0.f)
 	{
 		SpawnCustomer();
-		SpawnTimer = FMath::Max(1.2f, 5.f - Reputation * 0.7f + FMath::FRand());
+
+		float SpawnMul = 1.f;
+		SpawnMul *= TTData::SeasonSpawnMul(CurrentSeason);
+		SpawnMul *= GetRushMultiplier();
+		if (ActiveEvent.EventData) SpawnMul *= ActiveEvent.EventData->SpawnMul;
+		if (MarketingTimer > 0.f) SpawnMul *= 1.5f;
+		SpawnMul *= (1.f + PrestigeBonus * 0.5f); // prestige also brings more customers
+
+		const float BaseInterval = FMath::Max(1.2f, 5.f - Reputation * 0.7f);
+		SpawnTimer = BaseInterval / SpawnMul + FMath::FRand() * 0.5f;
 	}
 
-	// Front of the queue takes the first free, clean stall.
+	// Queue management
 	if (Queue.Num() > 0)
 	{
 		for (ATTStall* S : Stalls)
@@ -372,8 +725,18 @@ void ATTGameMode::Tick(float DeltaSeconds)
 				ATTCustomer* C = Queue[0];
 				Queue.RemoveAt(0);
 				S->Reserve();
-				Cash += Fee;
+
+				// Apply prestige and event bonuses to fee
+				float EarnedFee = Fee * (1.f + PrestigeBonus);
+				if (ActiveEvent.EventData) EarnedFee *= ActiveEvent.EventData->TipMul;
+				Cash += EarnedFee;
+				TotalEarned += EarnedFee;
+				TodayEarned += EarnedFee;
+
 				C->SendToStall(S);
+
+				// Challenge: earn tracking
+				CheckChallengeProgress(TEXT("earn"), EarnedFee);
 				break;
 			}
 		}
@@ -383,22 +746,66 @@ void ATTGameMode::Tick(float DeltaSeconds)
 
 void ATTGameMode::OnCustomerServed(ATTCustomer* C, bool bLeftMess)
 {
-	const FTTCustomerType& T = TTData::CustomerTypes()[C->TypeIndex];
+	const TArray<FTTCustomerType>& Types = TTData::CustomerTypes();
+	const FTTCustomerType& T = Types[C->TypeIndex];
 	Served++;
+	TotalServed++;
+	TodayServed++;
 	TTPlay(GetWorld(), TEXT("sfx_flush"), 0.6f);
+
+	// Tips with event and prestige multipliers
+	float TipMul = 1.f;
+	if (ActiveEvent.EventData) TipMul *= ActiveEvent.EventData->TipMul;
+	TipMul *= (1.f + PrestigeBonus);
+	TipMul *= T.SatisfactionBonus;
+	if (Supplies < 0.3f) TipMul *= 0.5f; // low supplies reduce tips
 
 	if (FMath::FRand() < T.TipChance)
 	{
-		const float Tip = Fee * FMath::FRandRange(0.5f, 1.5f) * (1.f + 0.2f * Comfort);
+		const float Tip = Fee * FMath::FRandRange(0.5f, 1.5f) * (1.f + 0.2f * Comfort) * TipMul;
 		Cash += Tip;
+		TotalEarned += Tip;
 		TTPlay(GetWorld(), TEXT("sfx_coin"), 0.7f);
-		Say(FString::Printf(TEXT("%s left a $%.2f tip."), T.Name, Tip));
+		Say(FString::Printf(TEXT("%s left a $%.2f tip!"), T.Name, Tip));
 	}
 
+	// Rating calculation
 	float DirtyShare = 0.f;
 	for (ATTStall* S : Stalls) if (S && S->bDirty) DirtyShare += 1.f / Stalls.Num();
-	const float Rating = 5.f - (C->WaitTime / T.Patience) * 2.f - DirtyShare * 2.f - (bLeftMess ? 0.5f : 0.f) + 0.15f * Comfort;
-	AddReview(Rating);
+	float Rating = 5.f - (C->WaitTime / T.Patience) * 2.f - DirtyShare * 2.f - (bLeftMess ? 0.5f : 0.f) + 0.15f * Comfort;
+	Rating *= (Supplies > 0.5f ? 1.f : 0.7f + 0.3f * Supplies / 0.5f);
+
+	// Influencer: rating has bigger impact on reputation
+	if (C->TypeIndex == 8) // Influencer index
+	{
+		AddReview(Rating * 1.5f);
+		AddNotification(TEXT("Influencer posted a review!"), FLinearColor(0.95f, 0.4f, 0.75f), 4.f);
+	}
+	// Health Inspector: penalty for dirty stalls
+	else if (C->TypeIndex == 7) // Inspector index
+	{
+		if (DirtyShare > 0.2f)
+		{
+			Reputation = FMath::Max(1.f, Reputation - 0.5f);
+			AddNotification(TEXT("Health inspector found issues! Reputation lost!"), FLinearColor(1.0f, 0.2f, 0.2f), 5.f);
+		}
+		else
+		{
+			Reputation = FMath::Min(5.f, Reputation + 0.3f);
+			AddNotification(TEXT("Health inspector impressed! Bonus stars!"), FLinearColor(0.2f, 1.0f, 0.3f), 5.f);
+		}
+	}
+	else
+	{
+		AddReview(Rating);
+	}
+
+	// Track VIPs served
+	if (C->TypeIndex == 6) VIPsServed++; // VIP index
+
+	// Challenge progress
+	CheckChallengeProgress(TEXT("serve"), 1.f);
+	if (C->TypeIndex == 6 || C->TypeIndex == 8) CheckChallengeProgress(TEXT("special"), 1.f);
 }
 
 void ATTGameMode::OnCustomerGaveUp(ATTCustomer* C)
@@ -406,15 +813,31 @@ void ATTGameMode::OnCustomerGaveUp(ATTCustomer* C)
 	Queue.Remove(C);
 	C->GiveUp();
 	Lost++;
+	TodayLost++;
 	TTPlay(GetWorld(), TEXT("sfx_thud"), 0.8f);
 	AddReview(1.f);
 	Say(TEXT("A customer gave up waiting."));
+	AddNotification(TEXT("Customer lost! Queue too long."), FLinearColor(1.0f, 0.3f, 0.3f), 3.f);
 }
 
 void ATTGameMode::OnStallCleaned()
 {
-	Cash += 0.25f; // small bonus for the cleaner
+	const float Bonus = 0.25f * (1.f + PrestigeBonus);
+	Cash += Bonus;
+	TotalCleaned++;
+	TodayCleaned++;
 	TTPlay(GetWorld(), TEXT("sfx_confirm"), 0.5f);
+
+	// Combo system
+	RegisterCombo();
+
+	// Challenge: clean tracking
+	CheckChallengeProgress(TEXT("clean"), 1.f);
+
+	// Challenge: combo tracking
+	if (ComboCount >= 3) CheckChallengeProgress(TEXT("combo"), 1.f);
+
+	CheckAchievements();
 }
 
 void ATTGameMode::AddReview(float Rating)
