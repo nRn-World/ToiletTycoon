@@ -12,5 +12,22 @@ public:
 	virtual void NotifyHitBoxClick(FName BoxName) override;
 
 private:
-	void Button(const FString& Label, const FName& Id, float X, float Y, float W, float H, bool bEnabled);
+	void Button(const FString& Label, const FName& Id, float X, float Y, float W, float H, bool bEnabled, FLinearColor TintOverride = FLinearColor(0, 0, 0, 0));
+	void DrawStatusBar(float W, float H);
+	void DrawNotifications(float W, float H);
+	void DrawEventBanner(float W, float H);
+	void DrawChallengeTracker(float W, float H);
+	void DrawStatsPanel(float W, float H);
+	void DrawActionBar(float W, float H);
+	void DrawTitleScreen(float W, float H);
+	void DrawCleaningBar(float W, float H);
+	void DrawStallIndicators(float W, float H);
+	void DrawSeasonIndicator(float W, float H);
+
+	// Animation helpers
+	float PulseAlpha(float Speed = 2.f) const;
+	float SlideIn(float StartTime, float Duration) const;
+
+	float AnimTime = 0.f; // accumulated time for animations
+	bool bStatsVisible = false;
 };

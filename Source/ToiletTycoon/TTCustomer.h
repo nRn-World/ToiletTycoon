@@ -27,6 +27,12 @@ public:
 	float WaitTime = 0.f;
 	int32 TypeIndex = 0;
 
+	// Customer satisfaction display
+	float Satisfaction = 1.f; // 0..1, shown as color
+	bool bIsVIP = false;
+	bool bIsInspector = false;
+	bool bIsInfluencer = false;
+
 protected:
 	bool MoveToward(const FVector& Dest, float DeltaSeconds);
 
@@ -37,4 +43,5 @@ protected:
 	float UseTimer = 0.f;
 	float Speed = 280.f;
 	bool bMovedThisTick = false;
+	float BobPhase = 0.f;
 };

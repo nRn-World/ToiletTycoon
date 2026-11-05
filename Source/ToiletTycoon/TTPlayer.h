@@ -18,6 +18,7 @@ public:
 
 	float CleanProgress = 0.f; // 0..1, shown by the HUD
 	bool bNearDirty = false;
+	float MoveSpeed = 520.f;  // can be boosted by upgrades
 
 protected:
 	virtual void BeginPlay() override;
@@ -26,4 +27,5 @@ protected:
 	UPROPERTY() USpringArmComponent* Arm;
 	UPROPERTY() UCameraComponent* Cam;
 	UPROPERTY() ATTStall* CleanTarget = nullptr;
+	float StepTimer = 0.f;
 };

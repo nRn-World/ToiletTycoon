@@ -17,8 +17,20 @@ void ATTCustomer::Init(int32 InTypeIndex, ATTGameMode* InGM, const FTTLook& Look
 {
 	TypeIndex = InTypeIndex;
 	GM = InGM;
-	TTApplyLook(this, Visual, Look, -85.f); // actor Z is 85, so the floor sits 85 below it
+	TTApplyLook(this, Visual, Look, -85.f);
 	Speed = (Look.Age == 3 ? 170.f : Look.Age == 0 ? 230.f : 240.f) + FMath::FRand() * 90.f;
+
+	// Flag special customers
+	bIsVIP = (InTypeIndex == 6);       // VIP
+	bIsInspector = (InTypeIndex == 7);  // Health Inspector
+	bIsInfluencer = (InTypeIndex == 8); // Influencer
+
+	// VIPs and Influencers are slightly slower (they look around)
+	if (bIsVIP) Speed *= 0.85f;
+	if (bIsInfluencer) Speed *= 0.9f;
+
+	// Random bob phase offset so people don't sway in sync
+	BobPhase = FMath::FRand() * 6.28f;
 }
 
 void ATTCustomer::SendToStall(ATTStall* InStall)
@@ -31,7 +43,8 @@ void ATTCustomer::SendToStall(ATTStall* InStall)
 void ATTCustomer::GiveUp()
 {
 	State = ETTCustomerState::Leaving;
-	Visual->SetRelativeScale3D(Visual->GetRelativeScale3D() * 0.9f); // slump a little when giving up
+	Satisfaction = 0.2f; // unhappy
+	Visual->SetRelativeScale3D(Visual->GetRelativeScale3D() * 0.9f);
 }
 
 bool ATTCustomer::MoveToward(const FVector& Dest, float DeltaSeconds)
@@ -55,13 +68,16 @@ void ATTCustomer::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!GM) return;
 	bMovedThisTick = false;
-	const FTTCustomerType& T = TTData::CustomerTypes()[TypeIndex];
+	const TArray<FTTCustomerType>& Types = TTData::CustomerTypes();
+	const FTTCustomerType& T = Types[TypeIndex];
 
 	switch (State)
 	{
 	case ETTCustomerState::Queueing:
-		if (MoveToward(Target, DeltaSeconds)) SetActorRotation(FRotator(0.f, 45.f + TTData::CharacterYawOffset, 0.f)); // wait facing the camera
+		if (MoveToward(Target, DeltaSeconds)) SetActorRotation(FRotator(0.f, 45.f + TTData::CharacterYawOffset, 0.f));
 		WaitTime += DeltaSeconds;
+		// Satisfaction drops while waiting
+		Satisfaction = FMath::Max(0.f, 1.f - WaitTime / T.Patience);
 		if (WaitTime > T.Patience) GM->OnCustomerGaveUp(this);
 		break;
 
@@ -78,7 +94,11 @@ void ATTCustomer::Tick(float DeltaSeconds)
 		UseTimer -= DeltaSeconds;
 		if (UseTimer <= 0.f)
 		{
-			const bool bMess = FMath::FRand() < T.MessChance;
+			// Apply event mess multiplier
+			float MessMul = 1.f;
+			if (GM->GetActiveEvent()) MessMul = GM->GetActiveEvent()->MessMul;
+
+			const bool bMess = FMath::FRand() < T.MessChance * MessMul;
 			Stall->EndUse(bMess);
 			GM->OnCustomerServed(this, bMess);
 			Stall = nullptr;
@@ -91,7 +111,10 @@ void ATTCustomer::Tick(float DeltaSeconds)
 		break;
 	}
 
-	// Walking sway so people don't just glide.
-	const float Sway = bMovedThisTick ? FMath::Sin(GetWorld()->GetTimeSeconds() * 11.f + TypeIndex) * 6.f : 0.f;
+	// Walking sway so people don't just glide
+	const float Sway = bMovedThisTick ? FMath::Sin(GetWorld()->GetTimeSeconds() * 11.f + BobPhase) * 6.f : 0.f;
+	// Add a subtle vertical bob for more life
+	const float Bob = bMovedThisTick ? FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 14.f + BobPhase)) * 3.f : 0.f;
 	Visual->SetRelativeRotation(FRotator(0.f, 0.f, Sway));
+	Visual->AddRelativeLocation(FVector(0.f, 0.f, Bob));
 }

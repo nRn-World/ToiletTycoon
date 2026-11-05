@@ -17,9 +17,16 @@ public:
 	void Init(ATTGameMode* InGM);
 	virtual void Tick(float DeltaSeconds) override;
 
+	// Each employee has a visual name for personality
+	FString EmployeeName;
+	int32 EmployeeIndex = 0;
+
 protected:
 	UPROPERTY() UStaticMeshComponent* Visual;
 	UPROPERTY() ATTGameMode* GM = nullptr;
 	UPROPERTY() ATTStall* Job = nullptr;
 	float Progress = 0.f;
+	float IdleTimer = 0.f;
+	bool bIdle = false;
+	float BobPhase = 0.f;
 };

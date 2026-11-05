@@ -4,6 +4,11 @@
 #include "TTTypes.h"
 #include "UObject/ConstructorHelpers.h"
 
+static const TCHAR* CleanerNames[] = {
+	TEXT("Bob"), TEXT("Luna"), TEXT("Max"), TEXT("Cleo"),
+	TEXT("Rex"), TEXT("Ivy"), TEXT("Finn"), TEXT("Nora")
+};
+
 ATTEmployee::ATTEmployee()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -16,8 +21,18 @@ ATTEmployee::ATTEmployee()
 void ATTEmployee::Init(ATTGameMode* InGM)
 {
 	GM = InGM;
-	FTTLook Look; Look.Model = 1; Look.Pal = 5; Look.Age = 2; Look.Acc = 1;
+	EmployeeIndex = InGM->Employees - 1;
+
+	// Each cleaner gets a unique look
+	FTTLook Look;
+	Look.Model = (EmployeeIndex * 3 + 1) % 12;
+	Look.Pal = (EmployeeIndex * 7 + 5) % 24;
+	Look.Age = 2;
+	Look.Acc = 1; // all cleaners wear caps
+	EmployeeName = CleanerNames[EmployeeIndex % 8];
+
 	TTApplyLook(this, Visual, Look, -85.f);
+	BobPhase = FMath::FRand() * 6.28f;
 }
 
 void ATTEmployee::Tick(float DeltaSeconds)
@@ -29,30 +44,53 @@ void ATTEmployee::Tick(float DeltaSeconds)
 	{
 		Job = GM->ClaimDirtyStall();
 		Progress = 0.f;
+		bIdle = (Job == nullptr);
 	}
 
-	const FVector Home(900.f, -300.f, 85.f);
+	const FVector Home(900.f, -300.f + EmployeeIndex * 80.f, 85.f);
 	const FVector Dest = Job ? Job->GetDoorPoint() + FVector(0.f, 0.f, 70.f) : Home;
 	FVector To = Dest - GetActorLocation();
 	To.Z = 0.f;
-	const float Step = 360.f * DeltaSeconds;
+	const float Step = (360.f + GM->GetComfort() * 30.f) * DeltaSeconds; // comfort makes cleaners faster
+	bool bMoving = false;
 	if (To.Size() > Step)
 	{
 		SetActorLocation(GetActorLocation() + To.GetSafeNormal() * Step);
 		SetActorRotation(FRotator(0.f, To.Rotation().Yaw + TTData::CharacterYawOffset, 0.f));
-		Visual->SetRelativeRotation(FRotator(0.f, 0.f, FMath::Sin(GetWorld()->GetTimeSeconds() * 11.f) * 6.f));
-		return;
+		bMoving = true;
+		bIdle = false;
+	}
+	else
+	{
+		bIdle = true;
 	}
 
-	Visual->SetRelativeRotation(FRotator::ZeroRotator);
-	if (Job)
+	// Walking animation
+	if (bMoving)
 	{
-		Progress += DeltaSeconds / 2.f;
+		const float Sway = FMath::Sin(GetWorld()->GetTimeSeconds() * 11.f + BobPhase) * 6.f;
+		const float Bob = FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 14.f + BobPhase)) * 2.f;
+		Visual->SetRelativeRotation(FRotator(0.f, 0.f, Sway));
+		Visual->AddRelativeLocation(FVector(0.f, 0.f, Bob));
+	}
+	else
+	{
+		// Idle animation: slight rocking
+		IdleTimer += DeltaSeconds;
+		Visual->SetRelativeRotation(FRotator(0.f, 0.f, FMath::Sin(IdleTimer * 2.f) * 2.f));
+	}
+
+	// Cleaning
+	Visual->SetRelativeLocation(FVector(0.f, 0.f, 0.f)); // reset bob
+	if (Job && !bMoving)
+	{
+		Progress += DeltaSeconds / (2.f - GM->GetComfort() * 0.15f); // comfort speeds up cleaning
 		if (Progress >= 1.f)
 		{
 			Job->Clean();
 			Job->bClaimed = false;
 			Job = nullptr;
+			Progress = 0.f;
 		}
 	}
 }
