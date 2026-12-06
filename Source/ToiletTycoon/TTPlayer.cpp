@@ -148,4 +148,9 @@ void ATTPlayer::Tick(float DeltaSeconds)
 	if (PC->WasInputKeyJustPressed(EKeys::M)) GM->BuyMarketing();
 	if (PC->WasInputKeyJustPressed(EKeys::H)) GM->HireEmployee();
 	if (PC->WasInputKeyJustPressed(EKeys::U)) GM->UpgradeComfort();
+	// X toggles the stats panel (the HUD button promises this key).
+	if (PC->WasInputKeyJustPressed(EKeys::X))
+	{
+		if (ATTHUD* Hud = Cast<ATTHUD>(PC->GetHUD())) Hud->ToggleStats();
+	}
 }

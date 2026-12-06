@@ -97,6 +97,45 @@ Bygg, städa och driv ett toalettimperium. Unreal Engine 5.8 (C++), Windows.
 - Städare blir snabbare med högre komfort
 - Alla karaktärer har vertikal "bob" vid gång
 
+## Förbättringspass (kodgranskning)
+
+### Buggfixar
+- **Kunder & städare svävade iväg**: gång-bobbingen ackumulerade varje frame
+  (`AddRelativeLocation` utan reset). Nu appliceras den absolut mot den
+  inpassade utgångspositionen, och städarnas kroppar hamnar rätt på golvet.
+- **Hattar/kepsar/promenadkäppar följer nu huvudet** när karaktärer svajar.
+- **Förnödenheter fungerade inte**: tömdes på ~33 sekunder med 6 bås och
+  återfylldes bara med 0.5/dag → permanent halverad dricks. Nu töms de
+  långsamt (`0.0015/s` per bås) och återfylls helt varje morgon (betalt via
+  det dagliga underhållet).
+- **Entréavgiften multiplicerades med eventets dricksmultiplikator** — under
+  hälsoinspection (×0.0) var toaletterna gratis. Avgifter påverkas inte längre
+  av events; inspection ger halva dricks i stället.
+- **Reklam-knappen visade fel kostnad** (använde prestigenivån). Kostnaden
+  växer med reklamnivån, som nu är taktad på nivå 5.
+- **Alla dagliga utmaningar går nu att klara**: "Förlora inga kunder" och
+  "Håll alla bås rena 30 s" hade ingen kod som checkade dem. "Få en 3x-combo"
+  kräver nu bara EN 3x-combo (inte tre). "Tjäna $X i avgifter" ackumulerar
+  örhört i stället för att trunkera varje avgift till heltal.
+- **Prestige kräver bekräftelse** (klicka två gången) — ett enkla klick
+  raderade tidigare hela svaret. Prestige rensar nu också bort de gamla
+  städarna (de blev "spöken" som städade gratis) och nollställer allt tillstånd.
+- **Laddning**: säsongen sätts rätt utifrån sparad dag, prestationer laddas
+  före de anställda (ingen falsk "Team Leader"-popup vid varje laddning).
+- **Dag 1 har nu event + daglig utmaning** direkt vid start.
+- **Personalstädning räknas** i statistik och städ-utmaningar (utan combo/cash).
+- **X-tangenten** växlar statistikpanelen (knappen lovade nyckeln men den var
+  inte bunden).
+- **"Tjänade idag" inkluderar dricks**; "Turned Away" visas i statistiken.
+- **Spawn-taken 0.25 s** — staplade multiplikatorer (viral + rusning + reklam)
+  kan inte längre översvämma kön.
+- **Skulder har konsekvenser**: går man i minus slutar betalningen — då slutar
+  en städare, annars tappas rykte varje dag.
+
+### Verktyg
+- `Tools/sim_balance.py` — logiksimulering som verifierar balansen
+  (förnödenheter, ekonomi, spawn) utan att starta Unreal Editor.
+
 ## Styrning
 | Handling | Tangent / touch |
 |---|---|

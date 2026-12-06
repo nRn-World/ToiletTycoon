@@ -6,6 +6,7 @@
 
 class ATTStall;
 class ATTCustomer;
+class ATTEmployee;
 
 // Notification for the HUD (queued messages with category)
 struct FTTNotification
@@ -36,19 +37,29 @@ public:
 	void OnCustomerServed(ATTCustomer* C, bool bLeftMess);
 	void OnCustomerGaveUp(ATTCustomer* C);
 	void OnStallCleaned();
+	void OnEmployeeCleaned();   // staff cleaning counts for stats & challenges (no combo/cash)
 	void BuyStall(bool bFree = false);
 	void AdjustFee(float Delta);
 	void SaveProgress();
 	void HireEmployee();
 	void UpgradeComfort();
-	void StartGame() { bStarted = true; }
+	// Starts the game (idempotent) and rolls the first event & daily challenge.
+	void StartGame()
+	{
+		if (bStarted) return;
+		bStarted = true;
+		RollDailyEvent();
+		PickDailyChallenge();
+	}
 	ATTStall* ClaimDirtyStall();
 	int32 HireCost() const { return 120 + 60 * Employees; }
 	int32 UpgradeCost() const { return 100 * (Comfort + 1) * (Comfort + 1); }
 
-	// New: Marketing boost
+	// Marketing boost
 	void BuyMarketing();
 	bool IsMarketingActive() const { return MarketingTimer > 0.f; }
+	int32 GetMarketingLevel() const { return MarketingLevel; }
+	float MarketingCost() const { return TTData::MarketingBaseCost * (1 + MarketingLevel); }
 
 	// New: Prestige system
 	void DoPrestige();
@@ -88,6 +99,7 @@ public:
 	const FTTChallenge* GetActiveChallenge() const { return ActiveChallenge; }
 	int32 GetChallengeProgress() const { return ChallengeProgress; }
 	bool GetChallengeComplete() const { return bChallengeComplete; }
+	float GetAllCleanSeconds() const { return AllCleanTimer; }
 
 	// Notifications list for HUD
 	const TArray<FTTNotification>& GetNotifications() const { return Notifications; }
@@ -100,6 +112,7 @@ public:
 
 	UPROPERTY() TArray<ATTStall*> Stalls;
 	UPROPERTY() TArray<ATTCustomer*> Queue;
+	UPROPERTY() TArray<ATTEmployee*> EmployeeActors;   // tracks hired cleaners so they can be removed (prestige / unpaid wages)
 
 	float Cash = 0.f;
 	float Fee = 1.5f;
@@ -155,6 +168,10 @@ private:
 	FTTActiveEvent ActiveEvent;
 	void RollDailyEvent();
 
+	// "Keep all stalls clean" challenge tracking
+	float AllCleanTimer = 0.f;
+	bool bAllCleanTriggered = false;
+
 	// Marketing
 	float MarketingTimer = 0.f;
 	int32 MarketingLevel = 0;
@@ -163,6 +180,7 @@ private:
 	const FTTChallenge* ActiveChallenge = nullptr;
 	int32 ChallengeProgress = 0;
 	bool bChallengeComplete = false;
+	float EarnRemainder = 0.f; // keeps fractional fees from being truncated away in the "earn" challenge
 
 	// Achievements already unlocked this session
 	TSet<FString> UnlockedSet;

@@ -11,6 +11,9 @@ public:
 	virtual void DrawHUD() override;
 	virtual void NotifyHitBoxClick(FName BoxName) override;
 
+	// Toggled by the Stats button or the X key.
+	void ToggleStats() { bStatsVisible = !bStatsVisible; }
+
 private:
 	void Button(const FString& Label, const FName& Id, float X, float Y, float W, float H, bool bEnabled, FLinearColor TintOverride = FLinearColor(0, 0, 0, 0));
 	void DrawStatusBar(float W, float H);
@@ -30,4 +33,7 @@ private:
 
 	float AnimTime = 0.f; // accumulated time for animations
 	bool bStatsVisible = false;
+	// Prestige wipes the save, so it needs a confirming second click within 6s.
+	float PrestigeArmTime = -1000.f;
+	bool bPrestigeArmed() const { return AnimTime - PrestigeArmTime < 6.f; }
 };

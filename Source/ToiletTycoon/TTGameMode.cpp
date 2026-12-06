@@ -58,11 +58,10 @@ void ATTGameMode::BeginPlay()
 		Served = Save->Served;
 		Lost = Save->Lost;
 		Comfort = FMath::Clamp(Save->Comfort, 0, 4);
-		const int32 SavedEmployees = FMath::Clamp(Save->Employees, 0, 4);
-		for (int32 i = 0; i < SavedEmployees; i++) HireEmployee();
 		StallCount = FMath::Clamp(Save->StallCount, 2, TTData::MaxStalls);
 
-		// Restore persistent stats
+		// Restore persistent stats BEFORE hiring so restored employees can't
+		// spuriously re-unlock achievements (achievements are below too).
 		TotalCleaned = Save->TotalCleaned;
 		TotalServed = Save->TotalServed;
 		TotalEarned = Save->TotalEarned;
@@ -80,13 +79,21 @@ void ATTGameMode::BeginPlay()
 			for (const FString& P : Parts) UnlockedSet.Add(P);
 		}
 
-		Say(FString::Printf(TEXT("Welcome back! Day %d - %s"), Day, TTData::SeasonName(TTData::SeasonForDay(Day))));
+		// Season must match the restored day, not the default Spring.
+		CurrentSeason = TTData::SeasonForDay(Day);
+
+		Say(FString::Printf(TEXT("Welcome back! Day %d - %s"), Day, TTData::SeasonName(CurrentSeason)));
+
+		// Restore hired cleaners (after achievements/stats so no false unlocks fire).
+		const int32 SavedEmployees = FMath::Clamp(Save->Employees, 0, 4);
+		for (int32 i = 0; i < SavedEmployees; i++) HireEmployee();
 	}
 	else
 	{
 		Say(TEXT("Welcome to Toilet Tycoon! Keep stalls clean and customers happy."));
 	}
 	for (int32 i = 0; i < StallCount; i++) BuyStall(true);
+	CheckAchievements();
 }
 
 void ATTGameMode::SaveProgress()
@@ -302,7 +309,7 @@ void ATTGameMode::HireEmployee()
 		AddNotification(TEXT("New cleaner on the team!"), FLinearColor(0.3f, 0.6f, 1.0f));
 	}
 	ATTEmployee* E = GetWorld()->SpawnActor<ATTEmployee>(FVector(900.f, -200.f, 85.f), FRotator::ZeroRotator);
-	if (E) { E->Init(this); Employees++; }
+	if (E) { E->Init(this); Employees++; EmployeeActors.Add(E); }
 	CheckAchievements();
 }
 
@@ -320,7 +327,8 @@ void ATTGameMode::UpgradeComfort()
 
 void ATTGameMode::BuyMarketing()
 {
-	const float Cost = TTData::MarketingBaseCost * (1 + MarketingLevel);
+	if (MarketingLevel >= TTData::MarketingMaxLevel) { Say(TEXT("Marketing is fully upgraded.")); TTPlay(GetWorld(), TEXT("sfx_error")); return; }
+	const float Cost = MarketingCost();
 	if (Cash < Cost) { Say(TEXT("Not enough cash for marketing.")); TTPlay(GetWorld(), TEXT("sfx_error")); return; }
 	Cash -= Cost;
 	MarketingTimer = TTData::MarketingDuration * (1 + 0.3f * MarketingLevel);
@@ -346,6 +354,7 @@ void ATTGameMode::DoPrestige()
 	const int32 KeepPrestige = PrestigeLevel;
 	const float KeepBonus = PrestigeBonus;
 	const TSet<FString> KeepAch = UnlockedSet;
+	const int32 KeepMarketing = MarketingLevel;
 
 	Cash = TTData::StartingCash + 50.f * PrestigeLevel; // starting bonus
 	Fee = 1.5f;
@@ -366,15 +375,29 @@ void ATTGameMode::DoPrestige()
 	TodayCleaned = 0;
 	TodayEarned = 0.f;
 	TodayLost = 0;
+	Supplies = 1.f;
+	MarketingTimer = 0.f;
+	ComboCount = 0;
+	ComboTimer = 0.f;
+	AllCleanTimer = 0.f;
+	bAllCleanTriggered = false;
+	EarnRemainder = 0.f;
+	ActiveChallenge = nullptr;
+	ActiveEvent.EventData = nullptr;
+	ActiveEvent.TimeRemaining = 0.f;
+	DayLooks.Empty();
 
 	PrestigeLevel = KeepPrestige;
 	PrestigeBonus = KeepBonus;
 	UnlockedSet = KeepAch;
+	MarketingLevel = KeepMarketing;
 
-	// Remove all existing stalls and employees
+	// Remove all existing stalls AND the actual cleaner actors
+	// (otherwise they'd keep cleaning as unpaid ghosts).
 	for (ATTStall* S : Stalls) { if (S) S->Destroy(); }
 	Stalls.Empty();
-	// Employees are managed via the GM - they'll be recreated on load
+	for (ATTEmployee* E : EmployeeActors) { if (E) E->Destroy(); }
+	EmployeeActors.Empty();
 
 	for (int32 i = 0; i < 2; i++) BuyStall(true);
 	SaveProgress();
@@ -457,6 +480,8 @@ void ATTGameMode::RollDailyEvent()
 	// Apply instant effects
 	Cash += E.CashEffect;
 	Reputation = FMath::Clamp(Reputation + E.ReputationEffect, 1.f, 5.f);
+	// Supply shortage also drains the storage for extra pressure.
+	if (FString(E.Id) == TEXT("supply")) Supplies = FMath::Max(0.f, Supplies - 0.25f);
 
 	AddNotification(FString::Printf(TEXT("EVENT: %s"), E.Title), FLinearColor(1.0f, 0.8f, 0.2f), 6.f);
 	Say(FString::Printf(TEXT("%s - %s"), E.Title, E.Description));
@@ -470,6 +495,7 @@ void ATTGameMode::PickDailyChallenge()
 	ActiveChallenge = &Pool[Idx];
 	ChallengeProgress = 0;
 	bChallengeComplete = false;
+	EarnRemainder = 0.f;
 	AddNotification(FString::Printf(TEXT("DAILY CHALLENGE: %s"), ActiveChallenge->Description), FLinearColor(0.4f, 0.9f, 1.0f), 6.f);
 }
 
@@ -478,7 +504,22 @@ void ATTGameMode::CheckChallengeProgress(const FString& Type, float Amount)
 	if (!ActiveChallenge || bChallengeComplete) return;
 	if (ActiveChallenge->Type == Type)
 	{
-		ChallengeProgress += (int32)Amount;
+		if (Type == TEXT("earn"))
+		{
+			// Accumulate fractionally so $1.50 fees don't round down to $1
+			// and silently make the "earn $80" goal take way longer.
+			EarnRemainder += Amount;
+			const int32 Whole = (int32)EarnRemainder;
+			if (Whole >= 1)
+			{
+				ChallengeProgress += Whole;
+				EarnRemainder -= (float)Whole;
+			}
+		}
+		else
+		{
+			ChallengeProgress += (int32)Amount;
+		}
 		if (ChallengeProgress >= ActiveChallenge->Target)
 		{
 			bChallengeComplete = true;
@@ -504,6 +545,9 @@ void ATTGameMode::RegisterCombo()
 	ComboTimer = TTData::ComboWindow;
 
 	if (ComboCount > BestCombo) BestCombo = ComboCount;
+
+	// The "get a 3x combo" challenge completes on a single qualifying combo.
+	if (ComboCount >= 3) CheckChallengeProgress(TEXT("combo"), (float)ComboCount);
 
 	if (ComboCount >= 2)
 	{
@@ -621,6 +665,28 @@ void ATTGameMode::Tick(float DeltaSeconds)
 		}
 	}
 
+	// "Keep all stalls clean" challenge tracking
+	if (Stalls.Num() > 0)
+	{
+		bool bAllClean = true;
+		for (ATTStall* S : Stalls) { if (S && S->bDirty) { bAllClean = false; break; } }
+		if (bAllClean)
+		{
+			AllCleanTimer += DeltaSeconds;
+			// Needs some activity - otherwise it completes for free before
+			// the first customer has even had a chance to make a mess.
+			if (!bAllCleanTriggered && AllCleanTimer >= 30.f && TodayServed >= 5)
+			{
+				bAllCleanTriggered = true;
+				CheckChallengeProgress(TEXT("allclean"), 30.f);
+			}
+		}
+		else
+		{
+			AllCleanTimer = 0.f;
+		}
+	}
+
 	// Day clock
 	DayTime += DeltaSeconds;
 	if (DayTime >= TTData::DayLengthSeconds)
@@ -634,8 +700,8 @@ void ATTGameMode::Tick(float DeltaSeconds)
 		const float Upkeep = 1.5f * Stalls.Num() + 4.f * Employees + TTData::SupplyCostPerDay * Stalls.Num();
 		Cash -= Upkeep;
 
-		// Replenish supplies
-		Supplies = FMath::Clamp(Supplies + 0.5f, 0.f, 1.f);
+		// Supplies are restocked every morning - already paid for via the daily upkeep.
+		Supplies = 1.f;
 
 		// Check perfect day achievement
 		if (TodayLost == 0 && TodayServed > 5)
@@ -653,11 +719,35 @@ void ATTGameMode::Tick(float DeltaSeconds)
 			}
 		}
 
+		// "Lose no customers today" challenge (needs a real day of work)
+		if (TodayLost == 0 && TodayServed >= 5) CheckChallengeProgress(TEXT("nolost"), 1.f);
+
+		// Debt has consequences: unpaid wages make cleaners quit.
+		if (Cash < 0.f)
+		{
+			if (Employees > 0 && EmployeeActors.Num() > 0)
+			{
+				ATTEmployee* Quitter = EmployeeActors.Pop();
+				if (Quitter) Quitter->Destroy();
+				Employees = FMath::Max(0, Employees - 1);
+				Say(TEXT("You can't pay wages - a cleaner quit!"));
+				AddNotification(TEXT("A cleaner quit over unpaid wages!"), FLinearColor(1.0f, 0.3f, 0.3f), 5.f);
+			}
+			else
+			{
+				Reputation = FMath::Max(1.f, Reputation - 0.2f);
+				Say(TEXT("In debt! Customers are losing trust."));
+				AddNotification(TEXT("In debt! Reputation is suffering."), FLinearColor(1.0f, 0.3f, 0.3f), 5.f);
+			}
+		}
+
 		// Reset daily stats
 		TodayServed = 0;
 		TodayCleaned = 0;
 		TodayEarned = 0.f;
 		TodayLost = 0;
+		AllCleanTimer = 0.f;
+		bAllCleanTriggered = false;
 
 		Say(FString::Printf(TEXT("Day %d begins. %s. Upkeep: $%.2f"), Day, TTData::SeasonName(CurrentSeason), Upkeep));
 		AddNotification(FString::Printf(TEXT("Day %d - %s"), Day, TTData::SeasonName(CurrentSeason)), FLinearColor(0.5f, 0.8f, 1.0f), 5.f);
@@ -690,8 +780,9 @@ void ATTGameMode::Tick(float DeltaSeconds)
 		}
 	}
 
-	// Supply decay
-	Supplies -= DeltaSeconds * 0.005f * Stalls.Num();
+	// Supply decay - gentle, so a full morning restock lasts the day
+	// (old value 0.005 drained a 6-stall shop dry in half a minute and never recovered).
+	Supplies -= DeltaSeconds * TTData::SupplyDecayPerStall * Stalls.Num();
 	Supplies = FMath::Clamp(Supplies, 0.f, 1.f);
 	if (Supplies < 0.1f && MessageTime <= 0.f)
 	{
@@ -712,7 +803,9 @@ void ATTGameMode::Tick(float DeltaSeconds)
 		SpawnMul *= (1.f + PrestigeBonus * 0.5f); // prestige also brings more customers
 
 		const float BaseInterval = FMath::Max(1.2f, 5.f - Reputation * 0.7f);
-		SpawnTimer = BaseInterval / SpawnMul + FMath::FRand() * 0.5f;
+		// Floor the interval: stacked multipliers (viral + rush + marketing...) must not
+		// flood the spawn loop once the queue is already full.
+		SpawnTimer = FMath::Max(0.25f, BaseInterval / SpawnMul + FMath::FRand() * 0.5f);
 	}
 
 	// Queue management
@@ -726,9 +819,9 @@ void ATTGameMode::Tick(float DeltaSeconds)
 				Queue.RemoveAt(0);
 				S->Reserve();
 
-				// Apply prestige and event bonuses to fee
-				float EarnedFee = Fee * (1.f + PrestigeBonus);
-				if (ActiveEvent.EventData) EarnedFee *= ActiveEvent.EventData->TipMul;
+				// Prestige raises income; event TipMul must NOT touch the entry fee
+				// (a 0.5/2.5 tip multiplier would make the toilet free or double-priced).
+				const float EarnedFee = Fee * (1.f + PrestigeBonus);
 				Cash += EarnedFee;
 				TotalEarned += EarnedFee;
 				TodayEarned += EarnedFee;
@@ -765,6 +858,7 @@ void ATTGameMode::OnCustomerServed(ATTCustomer* C, bool bLeftMess)
 		const float Tip = Fee * FMath::FRandRange(0.5f, 1.5f) * (1.f + 0.2f * Comfort) * TipMul;
 		Cash += Tip;
 		TotalEarned += Tip;
+		TodayEarned += Tip; // tips belong in the daily earnings too
 		TTPlay(GetWorld(), TEXT("sfx_coin"), 0.7f);
 		Say(FString::Printf(TEXT("%s left a $%.2f tip!"), T.Name, Tip));
 	}
@@ -828,15 +922,23 @@ void ATTGameMode::OnStallCleaned()
 	TodayCleaned++;
 	TTPlay(GetWorld(), TEXT("sfx_confirm"), 0.5f);
 
-	// Combo system
+	// Combo system (also drives the combo challenge)
 	RegisterCombo();
 
 	// Challenge: clean tracking
 	CheckChallengeProgress(TEXT("clean"), 1.f);
 
-	// Challenge: combo tracking
-	if (ComboCount >= 3) CheckChallengeProgress(TEXT("combo"), 1.f);
+	CheckAchievements();
+}
 
+void ATTGameMode::OnEmployeeCleaned()
+{
+	// Staff work counts toward stats and cleaning challenges, but gives
+	// no cash tip or combo - that's the reward for scrubbing yourself.
+	TotalCleaned++;
+	TodayCleaned++;
+	TTPlay(GetWorld(), TEXT("sfx_confirm"), 0.3f);
+	CheckChallengeProgress(TEXT("clean"), 1.f);
 	CheckAchievements();
 }
 
