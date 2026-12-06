@@ -49,9 +49,9 @@ struct FTTAchievement
 struct FTTChallenge
 {
 	const TCHAR* Description;
-	int32 Target;       // target count
+	int32 Target;       // target count (0 = binary goal, e.g. "lose no customers")
 	float Reward;       // cash reward
-	const TCHAR* Type;  // "serve", "clean", "earn", "noreport"
+	const TCHAR* Type;  // "serve", "clean", "earn", "nolost", "combo", "special", "allclean"
 };
 
 // ---- Season / weather affects customer flow ----
@@ -84,7 +84,7 @@ namespace TTData
 			{ TEXT("sunny"),      TEXT("Sunny Day!"),          TEXT("Beautiful weather brings extra visitors."),         0.f, 0.f, 1.4f, 1.0f, 1.0f, 0.1f, 20.f },
 			{ TEXT("rain"),       TEXT("Rainy Day"),           TEXT("Everyone needs the restroom! Rush hour!"),          0.f, 0.f, 1.8f, 0.8f, 1.2f, 0.0f, 18.f },
 			{ TEXT("festival"),   TEXT("Street Festival!"),    TEXT("A festival nearby brings a crowd! Big tips too."),  0.f, 20.f, 2.0f, 1.5f, 0.8f, 0.2f, 12.f },
-			{ TEXT("inspection"), TEXT("Health Inspection!"),  TEXT("Inspector is here. Keep it clean or lose stars!"),  0.f, 0.f, 0.5f, 0.0f, 0.0f, -0.5f, 8.f },
+			{ TEXT("inspection"), TEXT("Health Inspection!"),  TEXT("Inspector is here. Keep it clean or lose stars!"),  0.f, 0.f, 0.5f, 0.5f, 0.0f, -0.5f, 8.f },
 			{ TEXT("viral"),      TEXT("Going Viral!"),        TEXT("An influencer posted about you! Customers flock!"), 0.f, 0.f, 2.2f, 1.3f, 0.7f, 0.3f, 8.f },
 			{ TEXT("pipeburst"),  TEXT("Pipe Burst!"),         TEXT("A pipe burst! Extra mess everywhere."),             0.f, -15.f, 1.0f, 0.8f, 2.0f, -0.3f, 7.f },
 			{ TEXT("supply"),     TEXT("Supply Shortage"),     TEXT("Supplies cost extra today."),                       0.f, -10.f, 0.8f, 0.9f, 1.0f, 0.0f, 6.f },
@@ -219,8 +219,10 @@ namespace TTData
 	constexpr int32 MaxQueue = 8;
 	constexpr float DayLengthSeconds = 90.f;
 	constexpr float SupplyCostPerDay = 5.f;     // daily supply cost per stall
+	constexpr float SupplyDecayPerStall = 0.0015f; // supplies drained per second, per stall
 	constexpr float MarketingBaseCost = 25.f;   // base cost for marketing boost
 	constexpr float MarketingDuration = 30.f;   // seconds of boosted customers
+	constexpr int32 MarketingMaxLevel = 5;      // marketing level cap
 	constexpr float ComboWindow = 4.f;          // seconds to chain combo
 	constexpr float PrestigeMinDays = 20;       // minimum days before prestige
 }
@@ -300,15 +302,23 @@ inline void TTApplyLook(AActor* Owner, UStaticMeshComponent* Visual, const FTTLo
 	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	UStaticMesh* Sph = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	UMaterialInterface* Basic = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	// Parts attach to the Visual (not the root) so hats/canes follow the walking
+	// sway and bob. The desired root-space transform is converted into Visual's
+	// scaled local space, which TTFit set up above.
+	const FVector VisRel = Visual->GetRelativeLocation();
+	const FVector VisScale = Visual->GetRelativeScale3D();
 	auto AddPart = [&](UStaticMesh* Mesh, FVector Loc, FVector Scale, FLinearColor Color)
 	{
 		UStaticMeshComponent* P = NewObject<UStaticMeshComponent>(Owner);
 		P->SetStaticMesh(Mesh);
 		P->SetMaterial(0, Basic);
-		P->SetupAttachment(Owner->GetRootComponent());
+		P->SetupAttachment(Visual);
 		P->RegisterComponent();
-		P->SetRelativeLocation(Loc);
-		P->SetRelativeScale3D(Scale);
+		P->SetRelativeLocation(FVector(
+			(Loc.X - VisRel.X) / VisScale.X,
+			(Loc.Y - VisRel.Y) / VisScale.Y,
+			(Loc.Z - VisRel.Z) / VisScale.Z));
+		P->SetRelativeScale3D(FVector(Scale.X / VisScale.X, Scale.Y / VisScale.Y, Scale.Z / VisScale.Z));
 		P->SetCollisionProfileName(TEXT("NoCollision"));
 		if (UMaterialInstanceDynamic* MM = P->CreateAndSetMaterialInstanceDynamic(0)) MM->SetVectorParameterValue(TEXT("Color"), Color);
 	};

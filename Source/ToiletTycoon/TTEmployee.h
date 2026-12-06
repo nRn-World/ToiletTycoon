@@ -25,6 +25,7 @@ protected:
 	UPROPERTY() UStaticMeshComponent* Visual;
 	UPROPERTY() ATTGameMode* GM = nullptr;
 	UPROPERTY() ATTStall* Job = nullptr;
+	FVector BaseRelLocation = FVector::ZeroVector; // fitted placement from TTApplyLook
 	float Progress = 0.f;
 	float IdleTimer = 0.f;
 	bool bIdle = false;

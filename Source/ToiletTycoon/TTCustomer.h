@@ -39,6 +39,7 @@ protected:
 	UPROPERTY() UStaticMeshComponent* Visual;
 	UPROPERTY() ATTGameMode* GM = nullptr;
 	UPROPERTY() ATTStall* Stall = nullptr;
+	FVector BaseRelLocation = FVector::ZeroVector; // fitted placement from TTApplyLook - bob is applied relative to this
 	int32 Stage = 0;
 	float UseTimer = 0.f;
 	float Speed = 280.f;

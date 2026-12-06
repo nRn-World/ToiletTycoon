@@ -32,6 +32,7 @@ void ATTEmployee::Init(ATTGameMode* InGM)
 	EmployeeName = CleanerNames[EmployeeIndex % 8];
 
 	TTApplyLook(this, Visual, Look, -85.f);
+	BaseRelLocation = Visual->GetRelativeLocation(); // keep the fitted spot; animations must be relative to it
 	BobPhase = FMath::FRand() * 6.28f;
 }
 
@@ -65,32 +66,44 @@ void ATTEmployee::Tick(float DeltaSeconds)
 		bIdle = true;
 	}
 
-	// Walking animation
+	// Walking animation (absolute relative-location so the fitted placement survives)
 	if (bMoving)
 	{
 		const float Sway = FMath::Sin(GetWorld()->GetTimeSeconds() * 11.f + BobPhase) * 6.f;
 		const float Bob = FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 14.f + BobPhase)) * 2.f;
 		Visual->SetRelativeRotation(FRotator(0.f, 0.f, Sway));
-		Visual->AddRelativeLocation(FVector(0.f, 0.f, Bob));
+		Visual->SetRelativeLocation(BaseRelLocation + FVector(0.f, 0.f, Bob));
 	}
 	else
 	{
 		// Idle animation: slight rocking
 		IdleTimer += DeltaSeconds;
 		Visual->SetRelativeRotation(FRotator(0.f, 0.f, FMath::Sin(IdleTimer * 2.f) * 2.f));
+		Visual->SetRelativeLocation(BaseRelLocation);
 	}
 
 	// Cleaning
-	Visual->SetRelativeLocation(FVector(0.f, 0.f, 0.f)); // reset bob
 	if (Job && !bMoving)
 	{
-		Progress += DeltaSeconds / (2.f - GM->GetComfort() * 0.15f); // comfort speeds up cleaning
-		if (Progress >= 1.f)
+		// The player may have scrubbed this stall first - release the stale job
+		// instead of wastefully re-cleaning a spotless stall.
+		if (!Job->bDirty)
 		{
-			Job->Clean();
 			Job->bClaimed = false;
 			Job = nullptr;
 			Progress = 0.f;
+		}
+		else
+		{
+			Progress += DeltaSeconds / (2.f - GM->GetComfort() * 0.15f); // comfort speeds up cleaning
+			if (Progress >= 1.f)
+			{
+				Job->Clean();
+				Job->bClaimed = false;
+				Job = nullptr;
+				Progress = 0.f;
+				GM->OnEmployeeCleaned();
+			}
 		}
 	}
 }

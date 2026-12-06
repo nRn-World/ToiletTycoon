@@ -18,6 +18,7 @@ void ATTCustomer::Init(int32 InTypeIndex, ATTGameMode* InGM, const FTTLook& Look
 	TypeIndex = InTypeIndex;
 	GM = InGM;
 	TTApplyLook(this, Visual, Look, -85.f);
+	BaseRelLocation = Visual->GetRelativeLocation(); // remember the fitted spot so bobbing can't drift
 	Speed = (Look.Age == 3 ? 170.f : Look.Age == 0 ? 230.f : 240.f) + FMath::FRand() * 90.f;
 
 	// Flag special customers
@@ -113,8 +114,9 @@ void ATTCustomer::Tick(float DeltaSeconds)
 
 	// Walking sway so people don't just glide
 	const float Sway = bMovedThisTick ? FMath::Sin(GetWorld()->GetTimeSeconds() * 11.f + BobPhase) * 6.f : 0.f;
-	// Add a subtle vertical bob for more life
+	// Add a subtle vertical bob for more life (absolute, relative to the fitted
+	// base - the old AddRelativeLocation accumulated and made customers float away).
 	const float Bob = bMovedThisTick ? FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 14.f + BobPhase)) * 3.f : 0.f;
 	Visual->SetRelativeRotation(FRotator(0.f, 0.f, Sway));
-	Visual->AddRelativeLocation(FVector(0.f, 0.f, Bob));
+	Visual->SetRelativeLocation(BaseRelLocation + FVector(0.f, 0.f, Bob));
 }

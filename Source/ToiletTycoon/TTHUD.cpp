@@ -261,12 +261,35 @@ void ATTHUD::DrawChallengeTracker(float W, float H)
 	UFont* Font = GEngine->GetLargeFont();
 
 	const FTTChallenge* Ch = GM->GetActiveChallenge();
-	const int32 Prog = GM->GetChallengeProgress();
+	int32 Prog = GM->GetChallengeProgress();
 	const bool bDone = GM->GetChallengeComplete();
+
+	// Live progress for the "keep all stalls clean" timer challenge.
+	if (!bDone && FString(Ch->Type) == TEXT("allclean"))
+	{
+		Prog = FMath::Min((int32)GM->GetAllCleanSeconds(), Ch->Target);
+	}
 
 	const FString TitleStr = TEXT("DAILY CHALLENGE");
 	const FString DescStr = Ch->Description;
-	const FString ProgStr = bDone ? TEXT("COMPLETE!") : FString::Printf(TEXT("%d / %d"), FMath::Min(Prog, Ch->Target), Ch->Target);
+	// Binary goals (Target 0, e.g. "lose no customers") show a friendly status
+	// instead of a nonsense "0 / 0".
+	FString ProgStr;
+	float BarProgress;
+	if (Ch->Target <= 0)
+	{
+		if (bDone) { ProgStr = TEXT("COMPLETE!"); BarProgress = 1.f; }
+		else
+		{
+			ProgStr = FString::Printf(TEXT("Lost so far: %d"), GM->TodayLost);
+			BarProgress = GM->TodayLost == 0 ? 1.f : 0.15f;
+		}
+	}
+	else
+	{
+		ProgStr = bDone ? TEXT("COMPLETE!") : FString::Printf(TEXT("%d / %d"), FMath::Min(Prog, Ch->Target), Ch->Target);
+		BarProgress = FMath::Clamp((float)Prog / (float)Ch->Target, 0.f, 1.f);
+	}
 	const FString RewardStr = FString::Printf(TEXT("Reward: $%.0f"), Ch->Reward);
 
 	float TW = 0.f, TH = 0.f;
@@ -301,7 +324,6 @@ void ATTHUD::DrawChallengeTracker(float W, float H)
 	const float BarW = PanelW - 20.f;
 	const float BarY = Y + PanelH - 6.f;
 	DrawRect(SRGB(30, 30, 40), X + 10.f, BarY, BarW, 4.f);
-	const float BarProgress = FMath::Clamp((float)Prog / (float)Ch->Target, 0.f, 1.f);
 	DrawRect(Accent, X + 10.f, BarY, BarW * BarProgress, 4.f);
 }
 
@@ -314,7 +336,7 @@ void ATTHUD::DrawStatsPanel(float W, float H)
 	UFont* Font = GEngine->GetLargeFont();
 
 	const float PanelW = 320.f;
-	const float PanelH = 420.f;
+	const float PanelH = 480.f;
 	const float X = W - PanelW - 20.f;
 	const float Y = H - PanelH - 100.f;
 
@@ -340,6 +362,7 @@ void ATTHUD::DrawStatsPanel(float W, float H)
 	Stat(TEXT("Total Earned"), FString::Printf(TEXT("$%.0f"), GM->TotalEarned), SRGB(220, 200, 80));
 	Stat(TEXT("Best Combo"), FString::Printf(TEXT("x%d"), GM->BestCombo), SRGB(255, 180, 50));
 	Stat(TEXT("VIPs Served"), FString::Printf(TEXT("%d"), GM->VIPsServed), SRGB(180, 130, 255));
+	Stat(TEXT("Turned Away"), FString::Printf(TEXT("%d"), GM->TurnedAway), SRGB(230, 130, 130));
 	Stat(TEXT("Prestige Level"), FString::Printf(TEXT("%d (+%d%%)"), GM->PrestigeLevel, GM->PrestigeLevel * 15), SRGB(255, 215, 0));
 
 	TY += 8.f;
@@ -396,19 +419,22 @@ void ATTHUD::DrawActionBar(float W, float H)
 	Button(TEXT("Fee -"), "FeeDown", X, ButtonY, BW, BH, true, SRGB(160, 120, 50)); X += BW + Gap;
 	Button(TEXT("Fee +"), "FeeUp", X, ButtonY, BW, BH, true, SRGB(160, 120, 50)); X += BW + Gap;
 
-	const float MarketCost = TTData::MarketingBaseCost * (1 + GM->GetPrestigeLevel()); // simplified
-	Button(FString::Printf(TEXT("Ad $%d"), (int32)MarketCost), "Market", X, ButtonY, BW, BH,
-		GM->Cash >= MarketCost && !GM->IsMarketingActive()); X += BW + Gap;
+	// Marketing cost uses the game mode's real formula (it grows with the level).
+	const float MarketCost = GM->MarketingCost();
+	const bool bMarketMaxed = GM->GetMarketingLevel() >= TTData::MarketingMaxLevel;
+	Button(bMarketMaxed ? TEXT("Ad MAX") : FString::Printf(TEXT("Ad $%d"), (int32)MarketCost), "Market", X, ButtonY, BW, BH,
+		!bMarketMaxed && GM->Cash >= MarketCost && !GM->IsMarketingActive()); X += BW + Gap;
 
-	// Prestige or Stats button
+	// Prestige (two-click confirm - it wipes the run!) or Stats button
 	if (GM->CanPrestige())
 	{
-		Button(FString::Printf(TEXT("PRESTIGE %d"), GM->PrestigeLevel + 1), "Prestige", X, ButtonY, BW, BH,
-			true, SRGB(255, 200, 0));
+		const bool bConfirm = bPrestigeArmed();
+		Button(bConfirm ? TEXT("SURE?!") : FString::Printf(TEXT("PRESTIGE %d"), GM->PrestigeLevel + 1), "Prestige", X, ButtonY, BW, BH,
+			true, bConfirm ? SRGB(220, 60, 40) : SRGB(255, 200, 0));
 	}
 	else
 	{
-		Button(bStatsVisible ? TEXT("Stats [X]") : TEXT("Stats [S]"), "Stats", X, ButtonY, BW, BH, true);
+		Button(TEXT("Stats [X]"), "Stats", X, ButtonY, BW, BH, true);
 	}
 }
 
@@ -523,7 +549,7 @@ void ATTHUD::DrawTitleScreen(float W, float H)
 	Button(GM && GM->Day > 1 ? TEXT("CONTINUE") : TEXT("START GAME"), "Start", W * 0.5f - 140.f, H * 0.56f, 280.f, 68.f, true);
 
 	// Controls info
-	const FString Controls = TEXT("WASD/Click to move | Auto-clean at dirty stalls | B = Build");
+	const FString Controls = TEXT("WASD/Click to move | Stand by a dirty stall to scrub | B Build - H Hire - U Upgrade - M Ad - X Stats");
 	GetTextSize(Controls, TW, TH, Font, 0.8f);
 	DrawText(Controls, FLinearColor(1.f, 1.f, 1.f, 0.5f), (W - TW) * 0.5f, H * 0.56f + 100.f, Font, 0.8f);
 
@@ -619,6 +645,19 @@ void ATTHUD::NotifyHitBoxClick(FName BoxName)
 	else if (BoxName == "FeeUp") GM->AdjustFee(0.25f);
 	else if (BoxName == "FeeDown") GM->AdjustFee(-0.25f);
 	else if (BoxName == "Market") GM->BuyMarketing();
-	else if (BoxName == "Prestige") GM->DoPrestige();
-	else if (BoxName == "Stats") bStatsVisible = !bStatsVisible;
+	else if (BoxName == "Prestige")
+	{
+		// First click arms, second click within 6 seconds confirms the reset.
+		if (bPrestigeArmed())
+		{
+			PrestigeArmTime = -1000.f;
+			GM->DoPrestige();
+		}
+		else
+		{
+			PrestigeArmTime = AnimTime;
+			TTPlay(GetWorld(), TEXT("sfx_error"), 0.6f);
+		}
+	}
+	else if (BoxName == "Stats") ToggleStats();
 }
